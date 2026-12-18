@@ -7,8 +7,6 @@
  * until our device appears in the list before attempting playback.
  */
 
-const PLAYER_NAME = 'Tunes Game ' + Math.random().toString(36).slice(2, 8);
-
 let player: Spotify.Player | null = null;
 let deviceId: string | null = null;
 let sdkDeviceId: string | null = null;
@@ -16,15 +14,14 @@ let deviceGeneration = 0;
 let connectionAttempt: Promise<boolean> | null = null;
 let sdkLoaded = false;
 let sdkReady: Promise<void> | null = null;
-let activated = false;
+let pausedTrack: Spotify.Track | null = null;
 let deviceConfirmed = false;
 let audioUnlocked = false;
 
 /**
  * Pre-unlock the browser's audio context from a user gesture (click/tap).
  * Must be called synchronously from a user interaction handler.
- * This satisfies the browser autoplay policy so that later calls to
- * activateElement() and Audio.play() succeed even outside gesture context.
+ * The SDK still needs its own activation and may require a direct resume.
  */
 export function preUnlockAudio(): void {
   if (audioUnlocked) return;
@@ -60,12 +57,21 @@ function loadSDK(): Promise<void> {
   if (sdkLoaded) return Promise.resolve();
   if (sdkReady) return sdkReady;
 
-  sdkReady = new Promise<void>((resolve) => {
+  sdkReady = new Promise<void>((resolve, reject) => {
     const script = document.createElement('script');
     script.src = 'https://sdk.scdn.co/spotify-player.js';
     script.async = true;
 
+    const fail = () => {
+      clearTimeout(timeout);
+      script.remove();
+      sdkReady = null;
+      reject(new Error('Spotify player could not load. Check your connection or content blocker.'));
+    };
+    const timeout = setTimeout(fail, 12000);
+    script.onerror = fail;
     window.onSpotifyWebPlaybackSDKReady = () => {
+      clearTimeout(timeout);
       sdkLoaded = true;
       resolve();
     };
@@ -80,7 +86,7 @@ export interface SpotifyPlayerCallbacks {
   onReady: (id: string) => void;
   onNotReady: () => void;
   onError: (message: string) => void;
-  onStateChange: (paused: boolean, trackId: string) => void;
+  onStateChange: (paused: boolean, track: Spotify.Track) => void;
   onAutoplayFailed: () => void;
   onActive: (active: boolean) => void;
   onDeviceConfirmed: () => void;
@@ -88,8 +94,9 @@ export interface SpotifyPlayerCallbacks {
 
 function connectPlayer(): Promise<boolean> {
   if (!player || deviceId) return Promise.resolve(!!deviceId);
+  const source = player;
   connectionAttempt ??= player.connect().catch(() => false).finally(() => {
-    connectionAttempt = null;
+    if (player === source) connectionAttempt = null;
   });
   return connectionAttempt;
 }
@@ -105,30 +112,35 @@ export async function initPlayer(
   await loadSDK();
   if (player) return;
 
+  const playerName = 'Tunes Game ' + Math.random().toString(36).slice(2, 8);
   player = new window.Spotify.Player({
-    name: PLAYER_NAME,
+    name: playerName,
     getOAuthToken: (cb) => {
       getToken().then(cb).catch(() => cb(''));
     },
     volume: 0.8,
   });
 
+  const currentPlayer = player;
   player.addListener('ready', ({ device_id }) => {
+    if (player !== currentPlayer) return;
+    pausedTrack = null;
     sdkDeviceId = device_id;
     deviceId = device_id;
     deviceConfirmed = false;
-    console.log('[Tunes] SDK ready, device:', device_id);
+    console.log('[Tunes] SDK ready');
     callbacks.onReady(device_id);
 
     // Start polling to confirm the device is registered with Spotify's servers
-    void pollForDevice(device_id, ++deviceGeneration, getToken, callbacks);
+    void pollForDevice(device_id, playerName, ++deviceGeneration, getToken, callbacks);
   });
 
   player.addListener('not_ready', ({ device_id }) => {
     if (sdkDeviceId !== device_id) return;
+    pausedTrack = null;
     sdkDeviceId = null;
     deviceGeneration++;
-    console.warn('[Tunes] Device offline:', device_id);
+    console.warn('[Tunes] Device offline');
     deviceId = null;
     deviceConfirmed = false;
     callbacks.onNotReady();
@@ -151,6 +163,7 @@ export async function initPlayer(
 
   player.addListener('playback_error', (err) => {
     console.error('[Tunes] Playback error:', err.message);
+    callbacks.onError('Spotify could not play this track. Tap Play to retry or skip the song.');
   });
 
   player.addListener('autoplay_failed', () => {
@@ -159,27 +172,22 @@ export async function initPlayer(
   });
 
   player.addListener('player_state_changed', (state) => {
-    if (!state) {
+    const track = state?.track_window?.current_track;
+    pausedTrack = state?.paused && track ? track : null;
+    if (!state || !track) {
       callbacks.onActive(false);
       return;
     }
     callbacks.onActive(true);
-    callbacks.onStateChange(state.paused, state.track_window.current_track.id);
+    callbacks.onStateChange(state.paused, track);
   });
 
   const connected = await connectPlayer();
+  if (player !== currentPlayer) return;
   if (!connected) {
     callbacks.onError('Couldn\'t reach Spotify — check your connection, then tap the play button to retry.');
   } else {
     console.log('[Tunes] Player connected, waiting for device registration...');
-    // Always activate the element once connected — audio should already be
-    // unlocked from the user's START click via preUnlockAudio()
-    if (!activated) {
-      player.activateElement();
-      activated = true;
-      pendingActivation = false;
-      console.log('[Tunes] activateElement() called after connect');
-    }
   }
 }
 
@@ -191,11 +199,12 @@ export async function initPlayer(
  */
 async function pollForDevice(
   _sdkDeviceId: string,
+  playerName: string,
   generation: number,
   getToken: () => Promise<string>,
   callbacks: SpotifyPlayerCallbacks,
 ): Promise<void> {
-  const MAX_POLLS = 15;
+  const MAX_POLLS = 6;
   const POLL_INTERVAL = 2000;
 
   for (let i = 0; i < MAX_POLLS; i++) {
@@ -204,19 +213,25 @@ async function pollForDevice(
       const token = await getToken();
       const res = await fetch('https://api.spotify.com/v1/me/player/devices', {
         headers: { Authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(5000),
       });
 
+      if (generation !== deviceGeneration) return;
+      if ([401, 403, 429].includes(res.status)) {
+        callbacks.onError(spotifyResponseMessage(res.status));
+        return;
+      }
       if (res.ok) {
         const data = await res.json();
         if (generation !== deviceGeneration) return;
-        const devices: { name: string; id: string | null }[] = data.devices || [];
-        console.log(`[Tunes] Devices poll ${i + 1}/${MAX_POLLS}:`,
-          devices.map((d) => `${d.name} (${d.id?.slice(0, 8) ?? 'no ID'}...)`));
-
+        const devices: { name: string; id: string | null; is_restricted?: boolean }[] = data.devices || [];
         const found = devices.find((d) => d.id === _sdkDeviceId)
-          ?? devices.find((d) => d.name === PLAYER_NAME && d.id);
+          ?? devices.find((d) => d.name === playerName && d.id);
+        if (found?.is_restricted) {
+          callbacks.onError('Spotify cannot control playback on this device. Try another browser.');
+          return;
+        }
         if (found?.id) {
-          console.log('[Tunes] Device found in API! SDK id:', _sdkDeviceId.slice(0, 8), '→ API id:', found.id?.slice(0, 8) ?? 'no ID');
           // Use the API's device ID for REST calls, not the SDK's
           deviceId = found.id;
           deviceConfirmed = true;
@@ -232,44 +247,42 @@ async function pollForDevice(
   }
 
   if (generation !== deviceGeneration) return;
-  console.warn('[Tunes] Device never appeared after', MAX_POLLS, 'polls — trying with SDK device ID');
-  deviceConfirmed = true;
-  callbacks.onDeviceConfirmed();
+  callbacks.onError('Spotify could not find this browser as a speaker. Reconnect to try again.');
 }
 
 export function activateElement(): void {
-  if (player) {
-    player.activateElement();
-    activated = true;
-    console.log('[Tunes] activateElement() called');
-  }
+  if (player) void player.activateElement().catch(() => {
+    console.warn('[Tunes] Spotify needs another tap to enable audio.');
+  });
 }
-
-/**
- * Pre-activate the audio element from any user gesture.
- * Can be called even before the player is fully initialized —
- * stores intent and applies it once the player is ready.
- */
-let pendingActivation = false;
 
 export function requestActivation(): void {
-  // Always pre-unlock audio from the user gesture, even if SDK isn't ready yet
   preUnlockAudio();
-  if (player) {
-    activateElement();
-  } else {
-    pendingActivation = true;
+  activateElement();
+}
+
+function spotifyResponseMessage(status: number): string {
+  switch (status) {
+    case 401: return 'Spotify sign-in expired. Please sign in again.';
+    case 403: return 'Spotify denied playback. Check Premium and access to this Spotify app.';
+    case 429: return 'Spotify is busy. Wait a minute before trying again.';
+    default: return 'Spotify lost this speaker. Reconnect to try again.';
   }
 }
 
-export function applyPendingActivation(): void {
-  if (pendingActivation && player && !activated) {
-    player.activateElement();
-    activated = true;
-    pendingActivation = false;
-    console.log('[Tunes] Deferred activateElement() applied');
-  }
+export function matchesTrack(track: Spotify.Track, id: string): boolean {
+  return track.id === id || track.uri === 'spotify:track:' + id
+    || track.linked_from?.id === id || track.linked_from?.uri === 'spotify:track:' + id;
 }
+
+// iOS can accept a transfer yet leave the local element paused. Calling
+// getCurrentState() first would move resume() outside the trusted tap.
+export function resumeLoadedTrack(id: string): Promise<void> | null {
+  if (!player || !pausedTrack || !matchesTrack(pausedTrack, id)) return null;
+  return player.resume();
+}
+
+export class SpotifyPlaybackError extends Error {}
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -287,10 +300,6 @@ export async function playTrack(
     return false;
   }
 
-  activateElement();
-
-  console.log('[Tunes] playTrack:', trackId, 'device:', deviceId, 'confirmed:', deviceConfirmed);
-
   // If device isn't confirmed yet, wait briefly
   if (!deviceConfirmed) {
     console.log('[Tunes] Waiting for device confirmation...');
@@ -305,6 +314,7 @@ export async function playTrack(
       `https://api.spotify.com/v1/me/player/play?device_id=${id}`,
       {
         method: 'PUT',
+        signal: AbortSignal.timeout(8000),
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${accessToken}`,
@@ -337,8 +347,9 @@ export async function playTrack(
       return false;
     }
 
-    const body = await res.text().catch(() => '');
-    console.warn(`[Tunes] playTrack attempt ${attempt + 1} failed:`, res.status, body);
+    if (res.status === 403 || res.status === 429 || attempt === 2) {
+      throw new SpotifyPlaybackError(spotifyResponseMessage(res.status));
+    }
   }
 
   return false;
@@ -352,27 +363,13 @@ export async function pause(): Promise<void> {
   }
 }
 
-export async function resume(): Promise<void> {
-  if (player) {
-    activateElement();
-    await player.resume().catch((err) => {
-      console.warn('[Tunes] resume failed:', err);
-    });
-  }
-}
-
-export async function togglePlay(): Promise<void> {
-  if (player) {
-    activateElement();
-    await player.togglePlay().catch((err) => {
-      console.warn('[Tunes] togglePlay failed:', err);
-    });
-  }
-}
-
 export async function getCurrentState(): Promise<Spotify.PlaybackState | null> {
   if (!player) return null;
-  return player.getCurrentState();
+  const source = player;
+  const state = await source.getCurrentState();
+  if (player !== source) return null;
+  if (state?.paused) pausedTrack = state.track_window?.current_track ?? null;
+  return state;
 }
 
 export async function setPlayerVolume(vol: number): Promise<void> {
@@ -385,13 +382,17 @@ export async function setPlayerVolume(vol: number): Promise<void> {
 
 export function disconnect(): void {
   if (player) {
-    player.disconnect();
+    const old = player;
     player = null;
+    for (const event of ['ready', 'not_ready', 'authentication_error', 'initialization_error',
+      'account_error', 'playback_error', 'autoplay_failed', 'player_state_changed']) old.removeListener(event);
+    old.disconnect();
+    connectionAttempt = null;
     deviceId = null;
     sdkDeviceId = null;
     deviceGeneration++;
     deviceConfirmed = false;
-    activated = false;
+    pausedTrack = null;
   }
 }
 

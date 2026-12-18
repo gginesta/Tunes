@@ -52,6 +52,7 @@ function observeSocket(page) {
   });
   return {
     mark: () => events.length,
+    count: event => events.filter(packet => packet.event === event).length,
     wait: (event, predicate, after = 0) => until(
       () => events.slice(after).find(packet => packet.event === event && predicate(packet.data))?.data,
       'Socket.IO ' + event,
@@ -62,6 +63,9 @@ function observeSocket(page) {
 function installSyntheticPhone() {
   let visibility = 'visible';
   let sentinel;
+  // Only synchronous calls inside the tap count as iOS playback gestures.
+  window.addEventListener('click', () => { window.classicPhone.tapping = true; }, true);
+  window.addEventListener('click', () => { window.classicPhone.tapping = false; });
   window.classicPhone = {
     playing: null,
     resumes: [],
@@ -107,6 +111,7 @@ function installSpotifySdk() {
       window.classicDevice = this;
     }
     addListener(event, listener) { this.listeners[event] = listener; }
+    removeListener(event) { delete this.listeners[event]; }
     activateElement() { return Promise.resolve(); }
     setVolume() { return Promise.resolve(); }
     async connect() {
@@ -118,7 +123,7 @@ function installSpotifySdk() {
       if (this.state) this.setTrack(this.state.track_window.current_track.id, true);
     }
     async resume() {
-      if (!this.state) return;
+      if (!this.state || !window.classicPhone.tapping) return;
       const id = this.state.track_window.current_track.id;
       window.classicPhone.resumes.push(id);
       this.setTrack(id, false);
@@ -184,6 +189,8 @@ async function stubBrowserNetwork(context, { origin, backend, host, calls }) {
         assert.equal(url.searchParams.get('redirect_uri'), callback);
         assert.equal(url.searchParams.get('client_id'), clientId);
         assert.equal(url.searchParams.get('code_challenge_method'), 'S256');
+        assert.ok(url.searchParams.get('state'));
+        assert.equal(url.searchParams.get('show_dialog'), 'true');
         challenge = url.searchParams.get('code_challenge');
         assert.ok(challenge);
         calls.authorizations++;
@@ -223,6 +230,8 @@ async function stubBrowserNetwork(context, { origin, backend, host, calls }) {
       if (url.origin === 'https://api.spotify.com') {
         assert.equal(request.headers().authorization, 'Bearer ' + accessToken);
         if (url.pathname === '/v1/me/player/devices') {
+          if (calls.denyDevice) return route.fulfill({ status: 403, headers });
+          if (calls.waitForSpeaker) await calls.waitForSpeaker;
           await browserDevice(request.frame());
           const devices = calls.devices.map(({ id, name }) => ({ id, name }));
           return route.fulfill({ headers, json: { devices } });
@@ -237,7 +246,16 @@ async function stubBrowserNetwork(context, { origin, backend, host, calls }) {
           assert.ok(match, 'Only a synthetic catalogue track may be played');
           const trackId = match[1];
           calls.plays.push(trackId);
-          await request.frame().evaluate(id => window.classicDevice.setTrack(id, false), trackId);
+          // Spotify accepts Play but iOS leaves the first transfer paused.
+          // Repeating the REST request cannot release the autoplay restriction.
+          if (calls.plays[0] === trackId && calls.devices.length === 1) {
+            await request.frame().evaluate(id => {
+              window.classicDevice.setTrack(id, !window.classicPhone.resumes.includes(id));
+              if (!window.classicPhone.playing) window.classicDevice.listeners.autoplay_failed();
+            }, trackId);
+          } else {
+            await request.frame().evaluate(id => window.classicDevice.setTrack(id, false), trackId);
+          }
           return route.fulfill({ status: 204, headers });
         }
       }
@@ -354,11 +372,29 @@ try {
   const hostSocket = observeSocket(host);
   const guestSocket = observeSocket(guest);
 
+  // Exercise a saved login, an unavailable player, a new authorization,
+  // and then the normal saved-login path with no second account prompt.
+  await hostContext.addInitScript(token => {
+    if (location.protocol === 'http:' && !localStorage.getItem('spotify_refresh_token')) {
+      localStorage.setItem('spotify_refresh_token', token);
+    }
+  }, refreshToken);
+  calls.denyDevice = true;
   await host.goto(origin);
   await host.getByPlaceholder('Enter your nickname...').fill('Phone Host');
   await host.getByRole('button', { name: 'HOST A ROOM' }).click();
+  await host.getByRole('button', { name: 'Sign in to Spotify again' }).click();
+  await host.getByText(/Spotify denied playback/).waitFor();
+  assert.equal(await host.getByRole('button', { name: 'START GAME' }).isEnabled(), false);
+  await host.getByRole('button', { name: 'Leave', exact: true }).click();
+  await host.getByRole('button', { name: 'HOST A ROOM' }).click();
+  const freshMark = hostSocket.mark();
+  calls.denyDevice = false;
+  let confirmSpeaker;
+  calls.waitForSpeaker = new Promise(resolve => { confirmSpeaker = resolve; });
   await host.getByRole('button', { name: /HOST WITH SPOTIFY/ }).click();
-  const { code, playerId: hostId } = await hostSocket.wait('room-created', packet => !!packet.code);
+  const { code, playerId: hostId } = await hostSocket.wait('room-created', packet => !!packet.code, freshMark);
+  assert.equal(calls.refreshes, 1);
   assert.equal(calls.authorizations, 1);
   assert.equal(calls.exchanges, 1);
   await until(() => host.evaluate(() => window.classicPhone.wakeRequests > 0), 'host lobby wake lock');
@@ -370,11 +406,23 @@ try {
   await guest.getByRole('button', { name: 'Join Room', exact: true }).click();
   const { playerId: guestId } = await guestSocket.wait('room-joined', packet => packet.room.code === code);
   await host.getByText('Table Guest', { exact: true }).waitFor();
-  await host.getByRole('button', { name: 'START GAME' }).click();
+  const start = host.getByRole('button', { name: 'START GAME' });
+  await host.getByText(/Connecting to Spotify on this device/).waitFor();
+  assert.equal(await start.isEnabled(), false, 'Start waits for the speaker, even with two players');
+  confirmSpeaker();
+  await host.getByText('Spotify ready on this device').waitFor();
+  await start.click();
   const firstTurn = await guestSocket.wait('new-turn', packet => !!packet.songCard.id);
   const { spotifyTrackId } = await guestSocket.wait('play-song', packet => !!packet.spotifyTrackId);
+  await until(() => host.evaluate(() => window.classicDevice.state?.paused), 'iOS paused transfer');
+  assert.equal(guestSocket.count('turn-started'), 0, 'A paused transfer must not start the clock');
+  await host.getByRole('button', { name: 'TAP TO PLAY MUSIC' }).click();
+  assert.deepEqual(await host.evaluate(() => window.classicPhone.resumes), [spotifyTrackId],
+    'Play must resume the loaded track directly inside the tap');
   await until(() => host.evaluate(id => window.classicPhone.playing === id, spotifyTrackId), 'host Spotify playback');
   await host.getByRole('button', { name: 'Pause', exact: true }).waitFor();
+  await guestSocket.wait('turn-started', packet => !!packet.turnDeadline);
+  assert.equal(calls.plays.length, 1, 'Successful resume must not trigger another transfer');
   await guest.getByRole('button', { name: 'Song History' }).waitFor();
   const initialWakeRequests = await host.evaluate(() => window.classicPhone.wakeRequests);
 
@@ -464,7 +512,7 @@ try {
   assert.deepEqual(calls.errors, []);
 
   const health = await fetch(backend + '/health').then(response => response.json());
-  assert.equal(health.rooms, 1);
+  assert.equal(health.rooms, 2, 'The abandoned test lobby is retained for the normal cleanup window');
   assert.equal(health.players, 2);
   console.log('Classic Spotify recovery passed for ' + (runWebKit ? 'WebKit' : 'Chrome') +
     ': original host, guest, room, round, and track survived background, network loss, and tab eviction. The recovered device played the next turn.');

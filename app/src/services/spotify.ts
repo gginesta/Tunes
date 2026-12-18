@@ -32,17 +32,15 @@ function base64UrlEncode(buffer: ArrayBuffer): string {
   return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
-export async function getSpotifyAuthUrl(): Promise<string> {
-  const codeVerifier = generateRandomString(64);
-  sessionStorage.setItem('spotify_code_verifier', codeVerifier);
-  sessionStorage.setItem('spotify_client_id', CLIENT_ID);
-  sessionStorage.setItem('spotify_opener_origin', window.location.origin);
-
+async function getSpotifyAuthUrl(codeVerifier: string, state: string): Promise<string> {
+  if (!CLIENT_ID) throw new Error('Spotify is not configured on this server.');
   const challenge = base64UrlEncode(await sha256(codeVerifier));
 
   const params = new URLSearchParams({
     client_id: CLIENT_ID,
     response_type: 'code',
+    state,
+    show_dialog: 'true',
     redirect_uri: REDIRECT_URI,
     scope: SCOPES,
     code_challenge_method: 'S256',
@@ -52,13 +50,9 @@ export async function getSpotifyAuthUrl(): Promise<string> {
   return `${AUTH_ENDPOINT}?${params.toString()}`;
 }
 
-export async function exchangeCodeForToken(
-  code: string,
-): Promise<{ accessToken: string; refreshToken: string; expiresIn: number }> {
-  const codeVerifier = sessionStorage.getItem('spotify_code_verifier');
-  if (!codeVerifier) throw new Error('Missing PKCE code verifier');
-
+async function exchangeCodeForToken(code: string, codeVerifier: string) {
   const res = await fetch(TOKEN_ENDPOINT, {
+    signal: AbortSignal.timeout(15000),
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({
@@ -76,7 +70,7 @@ export async function exchangeCodeForToken(
   }
 
   const data = await res.json();
-  sessionStorage.removeItem('spotify_code_verifier');
+  if (!data.access_token || !data.refresh_token) throw new Error('Incomplete Spotify login. Try signing in again.');
 
   return {
     accessToken: data.access_token,
@@ -89,6 +83,7 @@ export async function refreshAccessToken(
   refreshToken: string,
 ): Promise<{ accessToken: string; refreshToken: string; expiresIn: number }> {
   const res = await fetch(TOKEN_ENDPOINT, {
+    signal: AbortSignal.timeout(15000),
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({
@@ -99,12 +94,14 @@ export async function refreshAccessToken(
   });
 
   if (!res.ok) {
-    // Clear the invalid refresh token so we don't keep trying it
-    localStorage.removeItem('spotify_refresh_token');
+    if (res.status === 400 && localStorage.getItem('spotify_refresh_token') === refreshToken) {
+      localStorage.removeItem('spotify_refresh_token');
+    }
     throw new Error('Token refresh failed');
   }
 
   const data = await res.json();
+  if (!data.access_token) throw new Error('Spotify sign-in expired.');
   return {
     accessToken: data.access_token,
     refreshToken: data.refresh_token || refreshToken,
@@ -113,51 +110,35 @@ export async function refreshAccessToken(
 }
 
 export async function openSpotifyLogin(): Promise<{ accessToken: string; refreshToken: string }> {
-  const url = await getSpotifyAuthUrl();
+  // Open in the original tap, before the async PKCE digest can lose user activation.
+  const verifier = generateRandomString(64);
+  const state = generateRandomString(32);
+  const popup = window.open('about:blank', '_blank', 'popup,width=500,height=700');
+  if (!popup) throw new Error('Allow pop-ups for Tunes, then tap Sign in again.');
 
-  return new Promise((resolve, reject) => {
-    const width = 500;
-    const height = 700;
-    const left = window.screenX + (window.outerWidth - width) / 2;
-    const top = window.screenY + (window.outerHeight - height) / 2;
-
-    const popup = window.open(
-      url,
-      'spotify-auth',
-      `width=${width},height=${height},left=${left},top=${top}`,
-    );
-
-    if (!popup) {
-      reject(new Error('Popup blocked — please allow popups for this site'));
-      return;
-    }
-
-    const handleMessage = (event: MessageEvent) => {
-      if (event.origin !== window.location.origin) return;
-      if (event.data?.type !== 'spotify-auth-callback') return;
-
+  const code = await new Promise<string>((resolve, reject) => {
+    const finish = (error?: string, value?: string) => {
       window.removeEventListener('message', handleMessage);
       clearInterval(pollTimer);
-
-      if (event.data.error) {
-        reject(new Error(event.data.error));
-      } else {
-        resolve({
-          accessToken: event.data.accessToken,
-          refreshToken: event.data.refreshToken,
-        });
-      }
+      clearTimeout(timeout);
+      popup.close();
+      if (error || !value) reject(new Error(error || 'Spotify sign-in failed.'));
+      else resolve(value);
     };
-
+    const handleMessage = (event: MessageEvent) => {
+      if (event.origin !== new URL(REDIRECT_URI).origin || event.source !== popup
+        || event.data?.type !== 'spotify-auth-callback') return;
+      if (event.data.state !== state) return finish('Spotify sign-in expired. Please try again.');
+      finish(event.data.error, event.data.code);
+    };
     window.addEventListener('message', handleMessage);
-
-    // Poll to detect if popup was closed without completing
     const pollTimer = setInterval(() => {
-      if (popup.closed) {
-        clearInterval(pollTimer);
-        window.removeEventListener('message', handleMessage);
-        reject(new Error('Spotify login cancelled'));
-      }
+      if (popup.closed) finish('Spotify sign-in cancelled.');
     }, 500);
+    const timeout = setTimeout(() => finish('Spotify sign-in timed out. Try again.'), 180_000);
+    void getSpotifyAuthUrl(verifier, state)
+      .then(url => { if (!popup.closed) popup.location.replace(url); })
+      .catch(() => finish('Could not start Spotify sign-in. Check the site configuration.'));
   });
+  return exchangeCodeForToken(code, verifier);
 }

@@ -3,7 +3,8 @@ import { Users, Crown, Settings, LogOut, Play, Music, ListMusic, Link, Share2, C
 import { motion } from 'motion/react';
 import { getSocket, clearSession, getSessionPlaybackIntent } from '../services/socket';
 import { useGameStore } from '../store';
-import { requestActivation, preUnlockAudio } from '../services/spotifyPlayer';
+import { SpotifyReconnect } from './SpotifyReconnect';
+import { requestActivation } from '../services/spotifyPlayer';
 import {
   restoreSavedSpotifyAccessToken,
   restoreSpotifyForCurrentHost,
@@ -63,7 +64,17 @@ export function Lobby() {
   const spotifyToken = useGameStore((s) => s.spotifyToken);
 
   const isHost = hostId === myId;
-  const hasSpotify = !!spotifyToken;
+  const hasSpotify = !!spotifyToken || (isHost && getSessionPlaybackIntent() === 'spotify');
+  const spotifyReady = useGameStore((s) => s.spotifyReady);
+  const spotifyError = useGameStore((s) => s.spotifyError);
+  const waitingForSpotify = isHost && hasSpotify && (!spotifyToken || !spotifyReady);
+  useEffect(() => {
+    if (!waitingForSpotify || spotifyError) return;
+    const timeout = setTimeout(() => {
+      useGameStore.setState({ spotifyError: 'Spotify is taking too long to connect. Try reconnecting the player.' });
+    }, 16000);
+    return () => clearTimeout(timeout);
+  }, [waitingForSpotify, spotifyError]);
   const playerList = Object.values(players);
   const socket = getSocket();
 
@@ -122,7 +133,7 @@ export function Lobby() {
 
   const handleStart = async () => {
     // Pre-unlock audio synchronously from the click gesture BEFORE any async work
-    preUnlockAudio();
+    if (waitingForSpotify) return;
     requestActivation();
     setStarting(true);
     useGameStore.getState().setError(null);
@@ -141,9 +152,13 @@ export function Lobby() {
 
     const currentState = useGameStore.getState();
     if (currentState.roomCode !== roomCode || currentState.myId !== myId) return;
-    if (getSessionPlaybackIntent() !== 'spotify') playbackToken = undefined;
+    if (hasSpotify && (getSessionPlaybackIntent() !== 'spotify' || !playbackToken || !currentState.spotifyReady)) {
+      setStarting(false);
+      currentState.setError('Reconnect Spotify before starting.');
+      return;
+    }
 
-    socket.emit('start-game', playbackToken ? { spotifyAccessToken: playbackToken } : undefined);
+    socket.emit('start-game', playbackToken ? { spotifyAccessToken: playbackToken, waitForPlayback: true } : undefined);
     // If the server never responds, don't just silently re-enable the
     // button — tell the host what happened.
     setTimeout(() => {
@@ -712,10 +727,19 @@ export function Lobby() {
             </p>
           )}
 
+          {hasSpotify && (
+            <div role="status" className="text-center text-sm">
+              <p className={spotifyError ? 'text-red-300' : 'text-neon-cyan'}>
+                {spotifyError || (waitingForSpotify ? 'Connecting to Spotify on this device…' : 'Spotify ready on this device')}
+              </p>
+              {spotifyError && <SpotifyReconnect />}
+            </div>
+          )}
           <button
             onClick={handleStart}
             disabled={
               starting
+              || waitingForSpotify
               || playerList.length < MIN_PLAYERS
               || (needsDecadeSelection && (!settings.decades || settings.decades.length === 0))
               || (needsGenreSelection && (!settings.genres || settings.genres.length === 0))

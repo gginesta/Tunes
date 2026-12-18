@@ -3,7 +3,7 @@ declare namespace Spotify {
     constructor(options: PlayerOptions);
     connect(): Promise<boolean>;
     disconnect(): void;
-    activateElement(): void;
+    activateElement(): Promise<void>;
     pause(): Promise<void>;
     resume(): Promise<void>;
     togglePlay(): Promise<void>;
@@ -38,6 +38,7 @@ declare namespace Spotify {
   }
 
   interface Track {
+    linked_from?: { id?: string; uri?: string };
     uri: string;
     id: string;
     name: string;

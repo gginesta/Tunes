@@ -353,5 +353,7 @@ export const useGameStore = create<GameStore>((set) => ({
       deckSize: room.gameState.deckSize,
       sharedTimeline: room.gameState.sharedTimeline || [],
     }),
-  reset: () => set(initialState),
+  reset: () => set(({ connected, previewSongsAvailable, volume }) => ({
+    ...initialState, connected, previewSongsAvailable, volume,
+  })),
 }));

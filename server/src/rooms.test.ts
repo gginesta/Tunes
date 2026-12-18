@@ -18,6 +18,7 @@ vi.mock('./songs', () => ({
     artist: 'Artist',
     year: 1980 + i,
     previewUrl: `https://example.com/song-${i}.mp3`,
+    spotifyTrackId: `track-${i}`,
   })),
   getBuiltInDeckFilters: () => ({}),
   getEffectiveSongPack: () => 'standard',
@@ -86,7 +87,7 @@ function createTransport() {
   return { registerSocket };
 }
 
-async function startRoom() {
+async function startRoom(waitForPlayback = false) {
   const { registerSocket } = createTransport();
   const host = registerSocket('host');
   const guest = registerSocket('guest');
@@ -94,7 +95,7 @@ async function startRoom() {
   const { code, playerId: hostId } = host.payloads('room-created')[0];
   await guest.send('join-room', { code, playerName: 'Guest' });
   const { playerId: guestId } = guest.payloads('room-joined')[0];
-  await host.send('start-game');
+  await host.send('start-game', { waitForPlayback });
   vi.advanceTimersByTime(3500);
   return { registerSocket, code, hostId, guestId, host, guest };
 }
@@ -105,6 +106,34 @@ describe('same-room host recovery', () => {
     vi.clearAllTimers();
     vi.useRealTimers();
     vi.clearAllMocks();
+  });
+
+  it('waits for the host to confirm this card before starting the clock exactly once', async () => {
+    const { host, guest } = await startRoom(true);
+    const cardId = guest.payloads('new-turn')[0].songCard.id!;
+    await guest.send('song-playing', { cardId });
+    await host.send('song-playing', { cardId: 'old-card' });
+    await host.send('place-card', { position: 0 });
+    vi.advanceTimersByTime(TURN_TIME_MS + 1);
+    expect(guest.payloads('card-placed')).toHaveLength(0);
+    expect(guest.payloads('new-turn')).toHaveLength(1);
+    expect(guest.payloads('turn-started')).toHaveLength(0);
+    await host.send('song-playing', { cardId });
+    await host.send('song-playing', { cardId });
+    expect(guest.payloads('turn-started')).toHaveLength(1);
+    vi.advanceTimersByTime(TURN_TIME_MS);
+    expect(guest.payloads('new-turn')).toHaveLength(2);
+    await host.send('song-playing', { cardId });
+    expect(guest.payloads('turn-started')).toHaveLength(1);
+  });
+
+  it('unlocks a transfer interrupted before the first song started', async () => {
+    const { host, guest } = await startRoom(true);
+    await host.send('host-playback-suspended');
+    const recoveryId = host.payloads('state-sync').at(-1)!.hostRecovery!.id;
+    expect(guest.payloads('turn-started')).toHaveLength(0);
+    await host.send('host-playback-ready', { recoveryId });
+    expect(guest.payloads('turn-started')).toHaveLength(1);
   });
 
   it('holds the guest turn and remaining time while the host disconnects and restores the same seat', async () => {

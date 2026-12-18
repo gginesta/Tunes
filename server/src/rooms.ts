@@ -417,9 +417,17 @@ export function registerRoomHandlers(io: TunesServer, socket: TunesSocket) {
     io.to(room.code).emit('state-sync', room);
   });
 
+  socket.on('song-playing', (payload) => {
+    const room = getSocketHostRoom(socket);
+    if (!room || room.hostRecovery || !isRecord(payload) || !isShortString(payload.cardId, 128)) return;
+    games.get(room.code)?.confirmSong(payload.cardId);
+  });
+
   socket.on('host-playback-ready', (payload) => {
     const room = getSocketHostRoom(socket);
     if (!room?.hostRecovery || !isRecord(payload) || payload.recoveryId !== room.hostRecovery.id) return;
+    // A recovery can interrupt the very first transfer, before the clock starts.
+    if (room.gameState.currentSong) games.get(room.code)?.confirmSong(room.gameState.currentSong.id);
     releaseHostRecovery(room);
     io.to(room.code).emit('state-sync', room);
   });
@@ -516,7 +524,6 @@ export function registerRoomHandlers(io: TunesServer, socket: TunesSocket) {
       logger.info('Starting game', {
         code: mapping.code,
         hasSpotifyToken: !!spotifyToken,
-        tokenPrefix: spotifyToken ? spotifyToken.slice(0, 10) + '...' : 'none',
         songPack: room.settings.songPack,
       });
       const { songPack, decades, genres, regions, playlistUrl } = room.settings;
@@ -613,7 +620,7 @@ export function registerRoomHandlers(io: TunesServer, socket: TunesSocket) {
       // Re-register hook in case engine was reused from a previous game
       setupGameEndHook(engine, mapping.code);
 
-      engine.startGame(deck);
+      engine.startGame(deck, !!spotifyToken && data?.waitForPlayback === true);
       persistRoom(mapping.code);
     } catch (err) {
       logger.error('start-game handler failed', { error: String(err) });
