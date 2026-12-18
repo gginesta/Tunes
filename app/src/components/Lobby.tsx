@@ -4,7 +4,8 @@ import { motion } from 'motion/react';
 import { getSocket, clearSession, getSessionPlaybackIntent } from '../services/socket';
 import { useGameStore } from '../store';
 import { SpotifyReconnect } from './SpotifyReconnect';
-import { requestActivation } from '../services/spotifyPlayer';
+import { SpotifySound } from './SpotifySound';
+import { activateElement, preUnlockAudio } from '../services/spotifyPlayer';
 import {
   restoreSavedSpotifyAccessToken,
   restoreSpotifyForCurrentHost,
@@ -65,7 +66,10 @@ export function Lobby() {
 
   const isHost = hostId === myId;
   const hasSpotify = !!spotifyToken || (isHost && getSessionPlaybackIntent() === 'spotify');
-  const spotifyReady = useGameStore((s) => s.spotifyReady);
+  const spotifyReady = useGameStore((s) => s.spotifyReady || !!s.spotifyOutput);
+  const output = useGameStore((s) => s.spotifyOutput);
+  const testingSound = useGameStore((s) => s.testingSound);
+  const muted = useGameStore((s) => s.volume === 0);
   const spotifyError = useGameStore((s) => s.spotifyError);
   const waitingForSpotify = isHost && hasSpotify && (!spotifyToken || !spotifyReady);
   useEffect(() => {
@@ -133,8 +137,9 @@ export function Lobby() {
 
   const handleStart = async () => {
     // Pre-unlock audio synchronously from the click gesture BEFORE any async work
-    if (waitingForSpotify) return;
-    requestActivation();
+    if (waitingForSpotify || testingSound || starting) return;
+    if (!hasSpotify) preUnlockAudio();
+    else if (!output) activateElement();
     setStarting(true);
     useGameStore.getState().setError(null);
 
@@ -152,7 +157,7 @@ export function Lobby() {
 
     const currentState = useGameStore.getState();
     if (currentState.roomCode !== roomCode || currentState.myId !== myId) return;
-    if (hasSpotify && (getSessionPlaybackIntent() !== 'spotify' || !playbackToken || !currentState.spotifyReady)) {
+    if (hasSpotify && (getSessionPlaybackIntent() !== 'spotify' || !playbackToken || (!currentState.spotifyReady && !currentState.spotifyOutput))) {
       setStarting(false);
       currentState.setError('Reconnect Spotify before starting.');
       return;
@@ -167,7 +172,7 @@ export function Lobby() {
       if (state.screen === 'lobby' && state.phase === 'lobby' && !state.error) {
         state.setError('The server is not responding — please try starting again.');
       }
-    }, 10000);
+    }, 45000);
   };
 
   const handleUpdateMode = (mode: GameMode) => {
@@ -281,6 +286,17 @@ export function Lobby() {
         </div>
         <div className="w-9" />
       </div>
+
+      {isHost && hasSpotify && (
+        <div role="status" className="panel p-3 text-center text-sm max-w-lg mx-auto w-full mb-5">
+          <p className={spotifyError ? 'text-red-300' : 'text-neon-cyan'}>
+            {spotifyError || (waitingForSpotify ? 'Connecting to Spotify on this device…'
+              : output ? 'Using Spotify on ' + output.name : 'Spotify ready on this device')}
+          </p>
+          {spotifyError && <SpotifyReconnect />}
+          {spotifyToken && !starting && <SpotifySound lobby />}
+        </div>
+      )}
 
       {error && (
         <motion.p
@@ -727,18 +743,13 @@ export function Lobby() {
             </p>
           )}
 
-          {hasSpotify && (
-            <div role="status" className="text-center text-sm">
-              <p className={spotifyError ? 'text-red-300' : 'text-neon-cyan'}>
-                {spotifyError || (waitingForSpotify ? 'Connecting to Spotify on this device…' : 'Spotify ready on this device')}
-              </p>
-              {spotifyError && <SpotifyReconnect />}
-            </div>
-          )}
+
           <button
             onClick={handleStart}
             disabled={
               starting
+              || testingSound
+              || (hasSpotify && !output && muted)
               || waitingForSpotify
               || playerList.length < MIN_PLAYERS
               || (needsDecadeSelection && (!settings.decades || settings.decades.length === 0))

@@ -27,6 +27,7 @@ declare namespace Spotify {
   }
 
   interface PlaybackState {
+    loading?: boolean;
     paused: boolean;
     position: number;
     duration: number;

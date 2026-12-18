@@ -9,7 +9,7 @@ import {
 import { useGameStore } from '../store';
 import { playBuzzSound, playBuzzAlertSound, playTurnSound } from '../services/sounds';
 import { cancelSpotifyPlaybackAttempt, restoreSpotifyForCurrentHost } from '../services/spotifySession';
-import { pause } from '../services/spotifyPlayer';
+import { pauseOutput } from '../services/spotifySound';
 import { pauseFallback } from '../services/audioFallback';
 
 export function useSocket() {
@@ -48,7 +48,7 @@ export function useSocket() {
       if (state.screen !== 'game' || state.myId !== state.hostId) return;
       if (notifyServer && socket.connected) socket.emit('host-playback-suspended');
       cancelSpotifyPlaybackAttempt();
-      void pause();
+      void pauseOutput(state.spotifyOutput, state.currentTrackId).catch(() => {});
       pauseFallback();
       useGameStore.setState({ isPlaying: false });
     };
@@ -290,6 +290,10 @@ export function useSocket() {
 
     socket.on('game-over', ({ winnerId, players }) => {
       const store = useGameStore.getState();
+      if (store.myId === store.hostId) {
+        void pauseOutput(store.spotifyOutput, store.currentTrackId).catch(() => {});
+        pauseFallback();
+      }
       store.setWinner(winnerId, players);
       store.setPhase('game_over');
       store.setScreen('results');
@@ -298,6 +302,11 @@ export function useSocket() {
 
     socket.on('game-restarted', ({ room }) => {
       const store = useGameStore.getState();
+      if (store.myId === store.hostId) {
+        void pauseOutput(store.spotifyOutput, store.currentTrackId).catch(() => {});
+        pauseFallback();
+      }
+      useGameStore.setState({ isPlaying: false, currentTrackId: null, currentPreviewUrl: null });
       store.syncRoom(room);
       store.setScreen('lobby');
       store.setCurrentTrackId(null);

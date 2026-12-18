@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { SkipForward, AlertTriangle, ShoppingCart, Star, Play, Clock } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { SpotifyReconnect } from './SpotifyReconnect';
+import { SpotifySound } from './SpotifySound';
 import { getSocket, getSessionPlaybackIntent } from '../services/socket';
 import { useGameStore } from '../store';
 import { useSpotifyPlayer } from '../hooks/useSpotifyPlayer';
@@ -35,6 +36,7 @@ export function Game() {
   const currentCardId = useGameStore((s) => s.currentSong?.id);
   const autoplayBlocked = useGameStore((s) => s.autoplayBlocked);
   const spotifyError = useGameStore((s) => s.spotifyError);
+  const hasSpotify = useGameStore((s) => !!s.spotifyToken);
   const notice = useGameStore((s) => s.notice);
   const isHost = myId === hostId;
   const reconnecting = useGameStore((s) => s.reconnecting);
@@ -100,7 +102,7 @@ export function Game() {
     && ((phase === 'playing' && (!musicStarted || autoplayBlocked)) || (!!hostRecovery && (phase === 'playing' || phase === 'challenge')));
 
   const handlePlayTap = () => {
-    preUnlockAudio();
+    if (!hasSpotify) preUnlockAudio();
     togglePlayback();
   };
   const socket = getSocket();
@@ -226,6 +228,8 @@ export function Game() {
           </button>
         </motion.div>
       )}
+
+      {isHost && hasSpotify && phase === 'playing' && !reconnecting && <SpotifySound />}
 
       {/* Turn timer bar — gradient stripe under top chrome */}
       {phase === 'playing' && turnCountdown !== null && turnCountdown > 0 && (() => {

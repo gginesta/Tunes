@@ -133,7 +133,12 @@ function installSpotifySdk() {
       if (this.state.paused) await this.resume();
       else await this.pause();
     }
-    getCurrentState() { return Promise.resolve(this.state); }
+    getCurrentState() {
+      if (this.state && !this.state.paused && !window.classicPhone.stalled) {
+        this.state.position += 275;
+      }
+      return Promise.resolve(this.state);
+    }
     setTrack(id, paused) {
       this.state = { paused, position: 6500, duration: 180000, track_window: { current_track: { id } } };
       window.classicPhone.playing = paused ? null : id;
@@ -234,12 +239,36 @@ async function stubBrowserNetwork(context, { origin, backend, host, calls }) {
           if (calls.waitForSpeaker) await calls.waitForSpeaker;
           await browserDevice(request.frame());
           const devices = calls.devices.map(({ id, name }) => ({ id, name }));
+          devices.push({ id: 'native-phone', name: 'Test iPhone' }, { id: 'restricted', name: 'Locked speaker', is_restricted: true });
           return route.fulfill({ headers, json: { devices } });
+        }
+        if (url.pathname === '/v1/me/player') {
+          assert.equal(request.method(), 'GET');
+          if (!calls.remote) return route.fulfill({ status: 204, headers });
+          calls.remote.progress_ms += 700;
+          return route.fulfill({ headers, json: calls.remote });
+        }
+        if (url.pathname === '/v1/me/player/pause') {
+          assert.equal(request.method(), 'PUT');
+          assert.equal(url.searchParams.get('device_id'), 'native-phone');
+          assert.equal(calls.remote.device.id, 'native-phone');
+          calls.remote.is_playing = false;
+          return route.fulfill({ status: 204, headers });
         }
         if (url.pathname === '/v1/me/player/play') {
           assert.equal(request.method(), 'PUT');
+          const uri = request.postDataJSON().uris[0];
+          if (url.searchParams.get('device_id') === 'native-phone') {
+            assert.ok(calls.allowRemote, 'Never switch playback to another speaker without selection');
+            calls.remote = { device: { id: 'native-phone' }, is_playing: true, progress_ms: 0, item: { uri } };
+            return route.fulfill({ status: 204, headers });
+          }
           const { id } = await browserDevice(request.frame());
           assert.equal(url.searchParams.get('device_id'), id, 'Play must target the current tab’s Connect device');
+          if (uri === 'spotify:track:11dFghVXANMlKmJXsNCbNl') {
+            await request.frame().evaluate(id => window.classicDevice.setTrack(id, false), uri.split(':').pop());
+            return route.fulfill({ status: 204, headers });
+          }
           const { uris } = request.postDataJSON();
           assert.equal(uris.length, 1);
           const match = /^spotify:track:([a-f0-9]{22})$/.exec(uris[0]);
@@ -411,15 +440,40 @@ try {
   assert.equal(await start.isEnabled(), false, 'Start waits for the speaker, even with two players');
   confirmSpeaker();
   await host.getByText('Spotify ready on this device').waitFor();
+  const testButton = host.getByRole('button', { name: 'Test Spotify sound' });
+  await testButton.click();
+  await host.getByText(/Spotify is playing/).waitFor();
+  assert.equal(await start.isEnabled(), false);
+  await host.getByRole('button', { name: 'Stop test' }).click();
+  await until(() => host.evaluate(() => !window.classicPhone.playing), 'test paused');
+  await host.getByRole('button', { name: 'Choose speaker' }).click();
+  const phone = host.getByRole('button', { name: 'Test iPhone' });
+  await phone.waitFor();
+  assert.equal(await host.getByText('Locked speaker').count(), 0);
+  await phone.click();
+  calls.allowRemote = true;
+  await testButton.click();
+  await host.getByText(/Test finished/).waitFor();
+  assert.equal(calls.remote.is_playing, false, 'The remote sound check stops itself');
+  await host.getByRole('button', { name: /Speaker · Test iPhone/ }).click();
+  await host.getByRole('button', { name: 'This browser' }).click();
+  calls.allowRemote = false;
   await start.click();
   const firstTurn = await guestSocket.wait('new-turn', packet => !!packet.songCard.id);
   const { spotifyTrackId } = await guestSocket.wait('play-song', packet => !!packet.spotifyTrackId);
   await until(() => host.evaluate(() => window.classicDevice.state?.paused), 'iOS paused transfer');
   assert.equal(guestSocket.count('turn-started'), 0, 'A paused transfer must not start the clock');
-  await host.getByRole('button', { name: 'TAP TO PLAY MUSIC' }).click();
+  await host.evaluate(() => { window.classicPhone.stalled = true; });
+  await host.getByRole('button', { name: 'TAP TO PLAY MUSIC' }).waitFor();
+  // Hit the actual centre of the record. A decorative spindle used to
+  // intercept this tap even though the separate banner button worked.
+  await host.getByRole('button', { name: 'Play', exact: true }).tap();
   assert.deepEqual(await host.evaluate(() => window.classicPhone.resumes), [spotifyTrackId],
     'Play must resume the loaded track directly inside the tap');
   await until(() => host.evaluate(id => window.classicPhone.playing === id, spotifyTrackId), 'host Spotify playback');
+  await delay(650);
+  assert.equal(guestSocket.count('turn-started'), 0, 'A frozen unpaused player must not start the clock');
+  await host.evaluate(() => { window.classicPhone.stalled = false; });
   await host.getByRole('button', { name: 'Pause', exact: true }).waitFor();
   await guestSocket.wait('turn-started', packet => !!packet.turnDeadline);
   assert.equal(calls.plays.length, 1, 'Successful resume must not trigger another transfer');
@@ -509,6 +563,17 @@ try {
     'automatic Spotify playback on the next turn',
   );
   assert.equal(calls.plays.at(-1), nextTrack.spotifyTrackId);
+  await restoredHost.getByRole('button', { name: 'Pause', exact: true }).waitFor();
+  await restoredHost.getByRole('button', { name: 'Choose speaker' }).click();
+  calls.allowRemote = true;
+  await restoredHost.getByRole('button', { name: 'Test iPhone' }).click();
+  await restoredHost.getByRole('button', { name: 'TAP TO PLAY MUSIC' }).click();
+  await restoredHost.getByRole('button', { name: 'Pause', exact: true }).waitFor();
+  assert.equal(calls.remote.item.uri, 'spotify:track:' + nextTrack.spotifyTrackId);
+  calls.remote.item.uri = 'spotify:track:unrelated';
+  await restoredHost.getByRole('button', { name: 'Pause', exact: true }).click();
+  await delay(300);
+  assert.equal(calls.remote.is_playing, true, 'Do not pause an unrelated remote track');
   assert.deepEqual(calls.errors, []);
 
   const health = await fetch(backend + '/health').then(response => response.json());

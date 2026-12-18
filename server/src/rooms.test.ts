@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CHALLENGE_WINDOW_MS, TURN_TIME_MS, type ClientToServerEvents, type ServerToClientEvents } from '@tunes/shared';
 import { deleteRoom } from './database';
 import { registerRoomHandlers } from './rooms';
+import { resolveTrackIds } from './songs';
 
 vi.mock('./database', () => ({
   deleteRoom: vi.fn(),
@@ -22,7 +23,7 @@ vi.mock('./songs', () => ({
   })),
   getBuiltInDeckFilters: () => ({}),
   getEffectiveSongPack: () => 'standard',
-  resolveTrackIds: (deck: unknown) => Promise.resolve(deck),
+  resolveTrackIds: vi.fn((deck: unknown) => Promise.resolve(deck)),
   fetchPlaylistDeck: vi.fn(),
 }));
 
@@ -106,6 +107,18 @@ describe('same-room host recovery', () => {
     vi.clearAllTimers();
     vi.useRealTimers();
     vi.clearAllMocks();
+  });
+
+  it('resolves only one deck when the host starts twice before Spotify responds', async () => {
+    const { registerSocket } = createTransport();
+    const host = registerSocket('double-start');
+    const guest = registerSocket('listening');
+    await host.send('create-room', { playerName: 'Host', spotifyAccessToken: 'test-token' });
+    const { code } = host.payloads('room-created')[0];
+    await guest.send('join-room', { code, playerName: 'Guest' });
+    await Promise.all([host.send('start-game', {}), host.send('start-game', {})]);
+    expect(resolveTrackIds).toHaveBeenCalledTimes(1);
+    expect(guest.payloads('game-started')).toHaveLength(1);
   });
 
   it('waits for the host to confirm this card before starting the clock exactly once', async () => {

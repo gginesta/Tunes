@@ -48,6 +48,9 @@ const games = new Map<string, GameEngine>();
 const socketToRoom = new Map<string, { code: string; playerId: string }>();
 const supersededSockets = new WeakMap<TunesSocket, { code: string; playerId: string }>();
 const roomSpotifyCredentials = new Map<string, HostSpotifyCredential>();
+// A room stays in the lobby while Spotify resolves the deck. A second
+// click (or a reconnect) must not start another batch in parallel.
+const preparingDeck = new WeakSet<Room>();
 
 /** Timers for delayed room cleanup when all players disconnect */
 const roomCleanupTimers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -417,6 +420,17 @@ export function registerRoomHandlers(io: TunesServer, socket: TunesSocket) {
     io.to(room.code).emit('state-sync', room);
   });
 
+  // Only fixed categories, never host-supplied messages or device details.
+  // A sound-check event cannot advance the room clock.
+  socket.on('sound-check', (payload) => {
+    const room = getSocketHostRoom(socket);
+    if (!room || !isRecord(payload)) return;
+    const { speaker, result } = payload;
+    if (speaker !== 'browser' && speaker !== 'connect') return;
+    if (!['progress', 'stalled', 'muted', 'denied', 'offline', 'limited', 'expired', 'error'].includes(result)) return;
+    logger.info('Spotify playback check', { speaker, result, phase: room.gameState.phase });
+  });
+
   socket.on('song-playing', (payload) => {
     const room = getSocketHostRoom(socket);
     if (!room || room.hostRecovery || !isRecord(payload) || !isShortString(payload.cardId, 128)) return;
@@ -479,6 +493,7 @@ export function registerRoomHandlers(io: TunesServer, socket: TunesSocket) {
   });
 
   socket.on('start-game', async (data) => {
+    let pendingRoom: Room | undefined;
     try {
       const mapping = socketToRoom.get(socket.id);
       if (!mapping) {
@@ -506,6 +521,12 @@ export function registerRoomHandlers(io: TunesServer, socket: TunesSocket) {
         socket.emit('error', { message: `Need at least ${MIN_PLAYERS} players` });
         return;
       }
+      if (preparingDeck.has(room)) {
+        socket.emit('resolving-tracks');
+        return;
+      }
+      preparingDeck.add(room);
+      pendingRoom = room;
 
       // Accept a fresh Spotify token from the client (handles token expiry)
       if (data?.spotifyAccessToken && isShortString(data.spotifyAccessToken, 1000)) {
@@ -625,6 +646,8 @@ export function registerRoomHandlers(io: TunesServer, socket: TunesSocket) {
     } catch (err) {
       logger.error('start-game handler failed', { error: String(err) });
       socket.emit('error', { message: 'Failed to start game. Please try again.' });
+    } finally {
+      if (pendingRoom) preparingDeck.delete(pendingRoom);
     }
   });
 

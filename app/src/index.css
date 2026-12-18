@@ -121,6 +121,7 @@ button, a, input {
   color: #0a0318;
 }
 .vinyl-hole {
+  pointer-events: none;
   position: absolute;
   top: 50%;
   left: 50%;

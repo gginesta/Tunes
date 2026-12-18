@@ -251,20 +251,21 @@ async function pollForDevice(
 }
 
 export function activateElement(): void {
-  if (player) void player.activateElement().catch(() => {
-    console.warn('[Tunes] Spotify needs another tap to enable audio.');
-  });
+  if (!player) return;
+  try {
+    void Promise.resolve(player.activateElement()).catch(() => {
+      console.warn('[Tunes] Spotify needs another tap to enable audio.');
+    });
+  } catch {
+    console.warn('[Tunes] Spotify activation was unavailable.');
+  }
 }
 
-export function requestActivation(): void {
-  preUnlockAudio();
-  activateElement();
-}
-
-function spotifyResponseMessage(status: number): string {
+export function spotifyResponseMessage(status: number): string {
   switch (status) {
     case 401: return 'Spotify sign-in expired. Please sign in again.';
     case 403: return 'Spotify denied playback. Check Premium and access to this Spotify app.';
+    case 404: return 'Spotify lost this speaker. Open Spotify, play and pause a song, then choose the speaker again.';
     case 429: return 'Spotify is busy. Wait a minute before trying again.';
     default: return 'Spotify lost this speaker. Reconnect to try again.';
   }
@@ -282,7 +283,13 @@ export function resumeLoadedTrack(id: string): Promise<void> | null {
   return player.resume();
 }
 
-export class SpotifyPlaybackError extends Error {}
+export class SpotifyPlaybackError extends Error {
+  readonly status?: number | 'muted';
+  constructor(message: string, status?: number | 'muted') {
+    super(message);
+    this.status = status;
+  }
+}
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -294,24 +301,25 @@ export async function playTrack(
   trackId: string,
   accessToken: string,
   isCurrent: () => boolean = () => true,
+  outputId?: string,
 ): Promise<boolean> {
-  if (!deviceId) {
+  if (!outputId && !deviceId) {
     console.error('[Tunes] playTrack: no deviceId');
     return false;
   }
 
   // If device isn't confirmed yet, wait briefly
-  if (!deviceConfirmed) {
+  if (!outputId && !deviceConfirmed) {
     console.log('[Tunes] Waiting for device confirmation...');
     await sleep(3000);
   }
 
   const doPlay = () => {
-    const id = deviceId;
+    const id = outputId ?? deviceId;
     if (!id) return Promise.resolve(new Response(null, { status: 404 }));
 
     return fetch(
-      `https://api.spotify.com/v1/me/player/play?device_id=${id}`,
+      `https://api.spotify.com/v1/me/player/play?device_id=${encodeURIComponent(id)}`,
       {
         method: 'PUT',
         signal: AbortSignal.timeout(8000),
@@ -347,8 +355,8 @@ export async function playTrack(
       return false;
     }
 
-    if (res.status === 403 || res.status === 429 || attempt === 2) {
-      throw new SpotifyPlaybackError(spotifyResponseMessage(res.status));
+    if (res.status === 403 || res.status === 429 || (outputId && res.status === 404) || attempt === 2) {
+      throw new SpotifyPlaybackError(spotifyResponseMessage(res.status), res.status);
     }
   }
 

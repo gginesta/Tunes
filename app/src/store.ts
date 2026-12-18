@@ -78,6 +78,8 @@ interface GameStore {
   spotifyToken: string | null;
   spotifyRefreshToken: string | null;
   spotifyDeviceId: string | null;
+  spotifyOutput: { id: string; name: string } | null;
+  testingSound: boolean;
   spotifyReady: boolean;
   spotifyError: string | null;
   isPlaying: boolean;
@@ -199,6 +201,8 @@ const initialState = {
   spotifyToken: null as string | null,
   spotifyRefreshToken: null as string | null,
   spotifyDeviceId: null as string | null,
+  spotifyOutput: null,
+  testingSound: false,
   spotifyReady: false,
   spotifyError: null as string | null,
   isPlaying: false,

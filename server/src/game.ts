@@ -397,7 +397,7 @@ export class GameEngine {
     const turnPlayerId = this.room.gameState.currentTurnPlayerId!;
     const turnPlayer = this.room.players[turnPlayerId];
 
-    logger.info('Turn started', {
+    logger.info('Turn prepared', {
       roomCode: this.room.code,
       playerName: turnPlayer?.name,
       songTitle: song.title,
@@ -427,6 +427,7 @@ export class GameEngine {
   confirmSong(cardId: string) {
     const gs = this.room.gameState;
     if (!this.awaitingSong || gs.phase !== 'playing' || gs.currentSong?.id !== cardId) return;
+    logger.info('Host confirmed song playback');
     this.awaitingSong = false;
     this.turnStartTime = Date.now();
     this.hostPause = null;

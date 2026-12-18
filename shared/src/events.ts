@@ -21,6 +21,10 @@ export interface ClientToServerEvents {
   'update-settings': (settings: Partial<GameSettings>) => void;
   'start-game': (data?: { spotifyAccessToken?: string; waitForPlayback?: boolean }) => void;
   'song-playing': (data: { cardId: string }) => void;
+  'sound-check': (data: {
+    speaker: 'browser' | 'connect';
+    result: 'progress' | 'stalled' | 'muted' | 'denied' | 'offline' | 'limited' | 'expired' | 'error';
+  }) => void;
   'place-card': (data: { position: number }) => void;
   'challenge': (data?: { position: number }) => void;
   'name-song': (guess: SongGuess) => void;
