@@ -6,7 +6,7 @@
  */
 import { useGameStore } from '../store';
 import { refreshAccessToken } from './spotify';
-import { initPlayer, isInitialized, pause as pauseSpotify } from './spotifyPlayer';
+import { initPlayer, isInitialized, matchesTrack, pause as pauseSpotify } from './spotifyPlayer';
 import { initFallbackAudio, isFallbackPlaying, pauseFallback } from './audioFallback';
 import { sessionAllowsSpotifyRestore } from './socket';
 
@@ -72,7 +72,7 @@ export function handleSpotifyPlayerStateChange(paused: boolean, trackId: string)
   }
 
   if (!usingFallback) {
-    useGameStore.setState({ isPlaying: !paused });
+    useGameStore.setState({ isPlaying: !paused, ...(!paused ? { spotifyError: null, autoplayBlocked: false } : {}) });
   }
 }
 
@@ -147,7 +147,7 @@ export async function getSpotifyToken(forceRefresh = false): Promise<string> {
   const refreshToken = state.spotifyRefreshToken || localStorage.getItem('spotify_refresh_token');
   if (!refreshToken) throw new Error('No token available');
 
-  const result = await refreshAccessToken(refreshToken);
+  const result = await refreshSpotifyCredential(refreshToken);
   useGameStore.setState({
     spotifyToken: result.accessToken,
     spotifyRefreshToken: result.refreshToken,
@@ -184,7 +184,7 @@ export function ensureSpotifySession(): void {
 
   ensureFallbackAudio();
 
-  initPlayer(getSpotifyToken, {
+  void initPlayer(getSpotifyToken, {
     onReady: (deviceId) => {
       useGameStore.setState({ spotifyDeviceId: deviceId, spotifyReady: false, spotifyError: null });
       // Don't set spotifyReady yet — wait for device to be confirmed
@@ -209,8 +209,10 @@ export function ensureSpotifySession(): void {
     onAutoplayFailed: () => {
       handleSpotifyAutoplayFailed();
     },
-    onStateChange: (paused, trackId) => {
+    onStateChange: (paused, track) => {
       const state = useGameStore.getState();
+      const trackId = state.currentTrackId && matchesTrack(track, state.currentTrackId)
+        ? state.currentTrackId : track.id;
       if (!paused && (
         document.hidden || state.reconnecting || state.hostId !== state.myId
         || (state.phase !== 'playing' && state.phase !== 'challenge')
@@ -228,5 +230,10 @@ export function ensureSpotifySession(): void {
         console.log('[Tunes] Player state null — device not yet active');
       }
     },
+  }).catch(() => {
+    useGameStore.setState({
+      spotifyReady: false,
+      spotifyError: 'Spotify player could not start. Check your connection or content blocker, then reconnect.',
+    });
   });
 }

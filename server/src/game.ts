@@ -32,6 +32,8 @@ export class GameEngine {
   private deck: SongCard[] = [];
   private spotifyAccessToken: string | null = null;
   private challengeTimer: ReturnType<typeof setTimeout> | null = null;
+  private waitForPlayback = false;
+  private awaitingSong = false;
   private turnTimer: ReturnType<typeof setTimeout> | null = null;
   private anchorTimer: ReturnType<typeof setTimeout> | null = null;
   private phaseDeadline: number | null = null;
@@ -77,6 +79,10 @@ export class GameEngine {
 
   setSpotifyToken(token: string | null) {
     this.spotifyAccessToken = token;
+    if (!token) {
+      this.waitForPlayback = false;
+      if (this.awaitingSong) this.confirmSong(this.room.gameState.currentSong?.id ?? '');
+    }
   }
 
   getSongHistory(): PlayedSong[] {
@@ -120,6 +126,8 @@ export class GameEngine {
 
     // Clear engine state
     this.deck = [];
+    this.awaitingSong = false;
+    this.waitForPlayback = false;
     this.songNamed.clear();
     this.songNameCorrect.clear();
     this.challengerPositions.clear();
@@ -220,7 +228,7 @@ export class GameEngine {
   resumeCurrentPhase(): void {
     const gs = this.room.gameState;
     const active = gs.currentTurnPlayerId;
-    if (!active || this.room.hostRecovery) return;
+    if (!active || this.room.hostRecovery || this.awaitingSong) return;
     if (gs.phase !== 'playing' && gs.phase !== 'challenge') {
       this.hostPause = null;
       return;
@@ -255,7 +263,9 @@ export class GameEngine {
     // Intentionally empty — anchor preview is visual only for now
   }
 
-  startGame(deck: SongCard[]) {
+  startGame(deck: SongCard[], waitForPlayback = false) {
+    this.waitForPlayback = waitForPlayback;
+    this.awaitingSong = false;
     this.deck = [...deck];
     this.totalRounds = 0;
     const playerIds = Object.keys(this.room.players);
@@ -401,7 +411,9 @@ export class GameEngine {
       songCard: { id: song.id },
     });
 
-    this.startTurnTimer(turnPlayerId);
+    // The host opts in so older clients and preview rooms keep their timers.
+    this.awaitingSong = this.waitForPlayback && !!song.spotifyTrackId;
+    if (!this.awaitingSong) this.startTurnTimer(turnPlayerId);
 
     // Tell host to play the song
     if (song.spotifyTrackId || song.previewUrl) {
@@ -410,6 +422,15 @@ export class GameEngine {
         previewUrl: song.previewUrl,
       });
     }
+  }
+
+  confirmSong(cardId: string) {
+    const gs = this.room.gameState;
+    if (!this.awaitingSong || gs.phase !== 'playing' || gs.currentSong?.id !== cardId) return;
+    this.awaitingSong = false;
+    this.turnStartTime = Date.now();
+    this.hostPause = null;
+    this.resumeCurrentPhase();
   }
 
   private startTurnTimer(turnPlayerId: string, delay = TURN_TIME_MS) {
@@ -445,6 +466,7 @@ export class GameEngine {
   }
 
   placeCard(playerId: string, position: number) {
+    if (this.awaitingSong) return;
     const gs = this.room.gameState;
     if (gs.phase !== 'playing' || gs.currentTurnPlayerId !== playerId) return;
 

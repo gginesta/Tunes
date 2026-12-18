@@ -11,6 +11,10 @@ A real-time multiplayer music party game where players compete to build a chrono
 5. **Challenge!** -- Other players have 15 seconds to spend a token and challenge if they think the placement is wrong
 6. **First to collect enough cards wins!**
 
+### Spotify on the host’s device
+
+**Host with Spotify** reuses a saved sign-in if present. Use **Sign in to Spotify again** to authorize a different account. Only the host needs Premium. Wait for **Spotify ready on this device** in the lobby. On iPhone, the first transfer can pause until you tap **Play**. The clock waits for the host’s player to report the current song playing. If the speaker goes offline, **Reconnect player** reloads the same room. **Sign in again** renews the account.
+
 ### Hosting on an iPhone
 
 Tunes asks Safari to keep your screen awake while you host. If your phone locks or loses its connection during a song, open Tunes again in the same Safari browser. Your friends can stay in the room while you return. Tap **Resume music** if prompted to continue the same turn.
@@ -19,7 +23,7 @@ Tunes asks Safari to keep your screen awake while you host. If your phone locks 
 
 - **Real-time multiplayer** -- 2-12 players per room via Socket.io (late joiners welcome)
 - **Spotify integration** -- Web Playback SDK with PKCE OAuth for the host; HTML5 Audio fallback using preview URLs
-- **Device polling** -- Matches playback device by name (not SDK device ID) for reliable device targeting
+- **Device polling** -- Matches the current SDK device ID, then the unique player name when Spotify rewrites the ID
 - **614 songs** spanning 1930s-2020s with decade-balanced deck selection
 - **4 fully implemented game modes** -- Original, Pro, Expert, and Co-op
 - **Token economy** -- Skip songs (1 token), challenge placements (1 token), buy cards (3 tokens), or earn tokens by naming songs

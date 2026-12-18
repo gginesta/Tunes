@@ -206,7 +206,12 @@ export function useSocket() {
       store.setPendingPlacement(null);
       store.setLastReveal(null);
       store.setAnchorCards(null);
-      useGameStore.setState({ songNameResult: null, turnDeadline: null, challengers: [] });
+      cancelSpotifyPlaybackAttempt();
+      pauseFallback();
+      useGameStore.setState({
+        songNameResult: null, turnDeadline: null, challengers: [],
+        isPlaying: false, autoplayBlocked: false, spotifyError: null,
+      });
       store.clearBuzzedPlayers();
 
       // Notify player when it's their turn (sound + vibrate + background notification)

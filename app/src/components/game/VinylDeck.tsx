@@ -31,7 +31,7 @@ export function VinylDeck({
       className="flex flex-col items-center"
     >
       <div className="text-[10px] tracking-[0.3em] text-white/40 mb-3 font-bold">
-        {phase === 'challenge' ? (isCoop ? 'REVEALING…' : 'CHALLENGE!') : isPlayingMusic ? 'NOW SPINNING · ???' : 'PAUSED · ???'}
+        {phase === 'challenge' ? (isCoop ? 'REVEALING…' : 'CHALLENGE!') : isPlayingMusic || !isSpotifyHost ? 'NOW SPINNING · ???' : 'PAUSED · ???'}
       </div>
       <div className="relative" style={{ width: 200, height: 200 }}>
         <div className={`vinyl ${isCoop ? 'vinyl-cyan' : ''} ${!isPlayingMusic && phase === 'playing' ? 'vinyl-paused' : ''}`}>
@@ -65,7 +65,7 @@ export function VinylDeck({
       <p className="text-white/50 font-medium mt-4 text-sm">
         {phase === 'challenge'
           ? (isCoop ? 'Checking placement…' : 'Waiting for challenges…')
-          : isPlayingMusic ? 'Listen and guess the year…' : 'Tap to play'}
+          : isPlayingMusic || !isSpotifyHost ? 'Listen and guess the year…' : 'Tap to play'}
       </p>
 
       {/* Mode requirement hint */}

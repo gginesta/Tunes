@@ -1,7 +1,10 @@
 import { useEffect, useRef, useCallback } from 'react';
 import { useGameStore } from '../store';
 import { getSocket } from '../services/socket';
-import { activateElement, playTrack, pause, setPlayerVolume } from '../services/spotifyPlayer';
+import {
+  activateElement, playTrack, pause, setPlayerVolume, resumeLoadedTrack,
+  getCurrentState, matchesTrack, SpotifyPlaybackError,
+} from '../services/spotifyPlayer';
 import { playPreviewUrl, pauseFallback, setFallbackVolume } from '../services/audioFallback';
 import {
   ensureFallbackAudio,
@@ -9,6 +12,7 @@ import {
   beginSpotifyPlaybackAttempt,
   cancelSpotifyPlaybackAttempt,
   getSpotifyToken,
+  handleSpotifyPlayerStateChange,
   restoreSpotifyForCurrentHost,
   isUsingFallback,
   setUsingFallback,
@@ -60,7 +64,8 @@ export function useSpotifyPlayer() {
     const playbackKey = getPlaybackAttemptKey(route, trackId, previewUrl);
     if (!playbackKey) return;
     const attempt = { key: [currentSong?.id, playbackKey, hostRecovery?.id].join(':') };
-    if (activeAttempt.current?.key === attempt.key) return;
+    // A tap is allowed to interrupt an automatic attempt waiting for sound.
+    if (!fromGesture && activeAttempt.current?.key === attempt.key) return;
     activeAttempt.current = attempt;
     const isCurrent = () => {
       const latest = useGameStore.getState();
@@ -75,7 +80,11 @@ export function useSpotifyPlayer() {
         && (latest.phase === 'playing' || latest.phase === 'challenge');
     };
 
+    // On a fresh recovery, always request the exact track from the start.
+    // Only resume a paused transfer after this recovery has requested it.
+    const canResume = fromGesture && (!hostRecovery || recoveryAttempt.current === hostRecovery.id);
     if (fromGesture && hostRecovery) recoveryAttempt.current = hostRecovery.id;
+    let error = 'Could not play this song. Tap Play to try again.';
     try {
       useGameStore.setState({ autoplayBlocked: false, spotifyError: null });
       if (route === 'spotify' && trackId) {
@@ -83,16 +92,47 @@ export function useSpotifyPlayer() {
         beginSpotifyPlaybackAttempt(trackId);
         let sent = false;
         try {
+          const resumed = canResume && resumeLoadedTrack(trackId);
+          if (resumed) {
+            // resume() can resolve before player_state_changed. Avoid a
+            // second REST transfer that immediately pauses the track again.
+            void resumed.catch(() => {});
+            for (let tick = 0; tick < 12 && isCurrent() && !useGameStore.getState().isPlaying; tick++) {
+              await new Promise(resolve => setTimeout(resolve, 100));
+            }
+            if (!isCurrent() || useGameStore.getState().isPlaying) return;
+          }
           const token = await getSpotifyToken();
           if (isCurrent()) sent = await playTrack(trackId, token, isCurrent);
           if (!sent && isCurrent()) {
             const refreshed = await getSpotifyToken(true);
             if (isCurrent()) sent = await playTrack(trackId, refreshed, isCurrent);
           }
-        } catch {
-          // A failed SDK/API attempt can still use the current card's preview.
+          if (sent && isCurrent()) {
+            // HTTP 204 confirms the command, not playback. Some devices
+            // delay or omit the state event, so also check the local SDK.
+            for (let poll = 0; poll < 8; poll++) {
+              if (!isCurrent() || useGameStore.getState().isPlaying) return;
+              if (useGameStore.getState().autoplayBlocked) break;
+              await new Promise(resolve => setTimeout(resolve, 500));
+              if (!isCurrent() || useGameStore.getState().isPlaying) return;
+              const sdkState = await Promise.race([
+                getCurrentState().catch(() => null),
+                new Promise<null>(resolve => setTimeout(() => resolve(null), 500)),
+              ]);
+              if (!isCurrent()) return;
+              const track = sdkState?.track_window?.current_track;
+              if (track && !sdkState.paused && matchesTrack(track, trackId)) {
+                handleSpotifyPlayerStateChange(false, trackId);
+                return;
+              }
+            }
+            error = 'Spotify has not started the song. Tap Play to enable sound on this device.';
+          }
+        } catch (err) {
+          if (err instanceof SpotifyPlaybackError) error = err.message;
         }
-        if (sent || !isCurrent()) return;
+        if (!isCurrent() || useGameStore.getState().isPlaying) return;
         cancelSpotifyPlaybackAttempt(trackId);
       }
 
@@ -109,7 +149,7 @@ export function useSpotifyPlayer() {
         useGameStore.setState({
           isPlaying: false,
           autoplayBlocked: true,
-          spotifyError: 'Could not play this song. Tap play to try again.',
+          spotifyError: error,
         });
       }
     } finally {
@@ -152,6 +192,13 @@ export function useSpotifyPlayer() {
     socket.emit('host-playback-ready', { recoveryId });
   }, [isHost, reconnecting, recoveryId, phase, cardId, currentTrackId, currentPreviewUrl, isPlaying]);
 
+  useEffect(() => {
+    if (!isHost || reconnecting || recoveryId || phase !== 'playing' || !isPlaying
+      || !cardId || !currentTrackId || !spotifyToken || document.hidden) return;
+    const socket = getSocket();
+    if (socket.connected) socket.emit('song-playing', { cardId });
+  }, [isHost, reconnecting, recoveryId, phase, isPlaying, cardId, currentTrackId, spotifyToken]);
+
   // Music continues during the challenge window.
   useEffect(() => {
     if (!isHost || (phase !== 'reveal' && phase !== 'game_over')) return;
@@ -175,6 +222,11 @@ export function useSpotifyPlayer() {
       return;
     }
     activateElement();
+    if (state.spotifyToken && state.currentTrackId && !state.spotifyReady) {
+      ensureSpotifySession();
+      useGameStore.setState({ spotifyError: 'Waiting for the Spotify speaker. Reconnect if it stays offline.' });
+      return;
+    }
     const route = getPlaybackRoute(state.currentTrackId, state.currentPreviewUrl, !!state.spotifyToken);
     const key = getPlaybackAttemptKey(route, state.currentTrackId, state.currentPreviewUrl);
     if (key) lastTrackRef.current = `${state.currentSong?.id ?? ''}:${key}`;

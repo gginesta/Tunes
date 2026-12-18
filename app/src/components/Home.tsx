@@ -3,6 +3,7 @@ import { Music, Loader2, Wifi, WifiOff } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { getSocket, setSessionPlaybackIntent } from '../services/socket';
 import { openSpotifyLogin, refreshAccessToken } from '../services/spotify';
+import { disconnect } from '../services/spotifyPlayer';
 import { useGameStore } from '../store';
 
 export function Home() {
@@ -39,6 +40,8 @@ export function Home() {
   };
 
   const createRoomWithToken = (accessToken: string, refreshToken: string) => {
+    // A previous room may have used a different Spotify account or device.
+    disconnect();
     setSessionPlaybackIntent('spotify');
     useGameStore.setState({
       spotifyToken: accessToken,
@@ -54,20 +57,24 @@ export function Home() {
     });
   };
 
-  const handleSpotifyLogin = async () => {
+  const [hasSavedLogin, setHasSavedLogin] = useState(() => !!localStorage.getItem('spotify_refresh_token'));
+
+  const handleSpotifyLogin = async (fresh = false) => {
     if (!name.trim()) return;
     setConnecting(true);
     setError(null);
 
     try {
       const savedRefresh = localStorage.getItem('spotify_refresh_token');
-      if (savedRefresh) {
+      if (!fresh && hasSavedLogin && savedRefresh) {
         try {
           const refreshed = await refreshAccessToken(savedRefresh);
           createRoomWithToken(refreshed.accessToken, refreshed.refreshToken);
           return;
         } catch {
-          localStorage.removeItem('spotify_refresh_token');
+          setHasSavedLogin(false);
+          setError('Could not use the saved Spotify login. Tap Host with Spotify to sign in again.');
+          return;
         }
       }
 
@@ -256,7 +263,7 @@ export function Home() {
                 Choose how you want to host your game.
               </p>
               <button
-                onClick={handleSpotifyLogin}
+                onClick={() => handleSpotifyLogin()}
                 disabled={connecting}
                 className="btn btn-primary w-full py-5 flex-col gap-1"
               >
@@ -273,20 +280,26 @@ export function Home() {
                       </svg>
                       HOST WITH SPOTIFY
                     </span>
-                    <span className="text-[11px] font-medium text-[#0a0318]/70">Full tracks, all features</span>
+                    <span className="text-[11px] font-medium text-[#0a0318]/70">{hasSavedLogin ? 'Use your saved Spotify login' : 'Sign in with Spotify Premium'}</span>
                   </>
                 )}
               </button>
+              {hasSavedLogin && (
+                <button type="button" disabled={connecting} onClick={() => handleSpotifyLogin(true)}
+                  className="w-full py-2 text-sm text-neon-cyan underline">
+                  Sign in to Spotify again
+                </button>
+              )}
               <button
                 onClick={() => {
-                  if (!name.trim()) return;
+                  if (!name.trim() || connecting) return;
                   setError(null);
                   persistName();
                   setSessionPlaybackIntent('preview');
                   const socket = getSocket();
                   socket.emit('create-room', { playerName: name.trim() });
                 }}
-                disabled={!connected || !previewSongsAvailable}
+                disabled={connecting || !connected || !previewSongsAvailable}
                 className="btn btn-ghost w-full py-5 flex-col gap-1"
               >
                 <span className="flex items-center gap-3 font-bold">
@@ -300,6 +313,7 @@ export function Home() {
                 </span>
               </button>
               <button
+                disabled={connecting}
                 onClick={() => { setMode('idle'); setError(null); }}
                 className="w-full text-white/50 hover:text-white font-medium py-3 transition-colors rounded-xl hover:bg-white/5"
               >
@@ -380,7 +394,7 @@ export function Home() {
         )}
       </div>
       <p className="text-center text-[10px] text-white/25 mt-3 tabular-nums">
-        TUNES v2.3.1 · 33⅓ rpm {connected ? <Wifi className="inline w-3 h-3" /> : <WifiOff className="inline w-3 h-3" />}
+        TUNES v2.3.2 · 33⅓ rpm {connected ? <Wifi className="inline w-3 h-3" /> : <WifiOff className="inline w-3 h-3" />}
       </p>
     </div>
   );

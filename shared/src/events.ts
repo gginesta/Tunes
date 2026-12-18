@@ -19,7 +19,8 @@ export interface ClientToServerEvents {
   'host-playback-ready': (data: { recoveryId: string }) => void;
   'leave-room': () => void;
   'update-settings': (settings: Partial<GameSettings>) => void;
-  'start-game': (data?: { spotifyAccessToken?: string }) => void;
+  'start-game': (data?: { spotifyAccessToken?: string; waitForPlayback?: boolean }) => void;
+  'song-playing': (data: { cardId: string }) => void;
   'place-card': (data: { position: number }) => void;
   'challenge': (data?: { position: number }) => void;
   'name-song': (guess: SongGuess) => void;

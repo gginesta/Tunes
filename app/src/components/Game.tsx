@@ -1,7 +1,8 @@
 import { useState, useEffect, useRef } from 'react';
 import { SkipForward, AlertTriangle, ShoppingCart, Star, Play, Clock } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
-import { getSocket } from '../services/socket';
+import { SpotifyReconnect } from './SpotifyReconnect';
+import { getSocket, getSessionPlaybackIntent } from '../services/socket';
 import { useGameStore } from '../store';
 import { useSpotifyPlayer } from '../hooks/useSpotifyPlayer';
 import { useGameTimers } from '../hooks/useGameTimers';
@@ -38,6 +39,7 @@ export function Game() {
   const isHost = myId === hostId;
   const reconnecting = useGameStore((s) => s.reconnecting);
   const hostRecovery = useGameStore((s) => s.hostRecovery);
+  const waitingForMusic = useGameStore((s) => s.phase === 'playing' && !!s.currentSong && !s.turnDeadline);
   const hasCurrentMusic = useGameStore((s) => !!(s.currentTrackId || s.currentPreviewUrl));
 
   // Stop game confirmation
@@ -204,6 +206,10 @@ export function Game() {
         </div>
       )}
 
+      {!isHost && waitingForMusic && !reconnecting && !hostRecovery && (
+        <div role="status" className="text-center py-2 text-sm text-neon-cyan">Waiting for the host’s music…</div>
+      )}
+
       {/* Big play button — shown when music hasn't started yet */}
       {needsPlayButton && (
         <motion.div
@@ -240,7 +246,10 @@ export function Game() {
       {spotifyError && (
         <div className="bg-red-500/15 border-b border-red-500/30 px-4 py-2 text-center text-xs text-red-300 font-bold flex items-center justify-center gap-2">
           <AlertTriangle className="w-3.5 h-3.5" />
-          {spotifyError}
+          <div role="alert">
+            {spotifyError}
+            {isHost && getSessionPlaybackIntent() === 'spotify' && <SpotifyReconnect />}
+          </div>
         </div>
       )}
 
