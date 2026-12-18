@@ -1,17 +1,14 @@
 import { useEffect, useRef, useCallback } from 'react';
 import { useGameStore } from '../store';
 import { getSocket } from '../services/socket';
-import {
-  activateElement, playTrack, pause, setPlayerVolume, resumeLoadedTrack,
-  getCurrentState, matchesTrack, SpotifyPlaybackError,
-} from '../services/spotifyPlayer';
+import { activateElement, setPlayerVolume } from '../services/spotifyPlayer';
+import { playAndCheck, pauseOutput, describePlaybackError } from '../services/spotifySound';
 import { playPreviewUrl, pauseFallback, setFallbackVolume } from '../services/audioFallback';
 import {
   ensureFallbackAudio,
   ensureSpotifySession,
   beginSpotifyPlaybackAttempt,
   cancelSpotifyPlaybackAttempt,
-  getSpotifyToken,
   handleSpotifyPlayerStateChange,
   restoreSpotifyForCurrentHost,
   isUsingFallback,
@@ -27,7 +24,8 @@ export function useSpotifyPlayer() {
   const cardId = useGameStore((s) => s.currentSong?.id);
   const currentTrackId = useGameStore((s) => s.currentTrackId);
   const currentPreviewUrl = useGameStore((s) => s.currentPreviewUrl);
-  const spotifyReady = useGameStore((s) => s.spotifyReady);
+  const output = useGameStore((s) => s.spotifyOutput);
+  const spotifyReady = useGameStore((s) => s.spotifyReady || !!s.spotifyOutput);
   const volume = useGameStore((s) => s.volume);
   const reconnecting = useGameStore((s) => s.reconnecting);
   const recoveryId = useGameStore((s) => s.hostRecovery?.id);
@@ -42,8 +40,8 @@ export function useSpotifyPlayer() {
   useEffect(() => {
     if (!isHost) return;
     ensureFallbackAudio();
-    if (spotifyToken && !reconnecting) ensureSpotifySession();
-  }, [isHost, spotifyToken, reconnecting]);
+    if (spotifyToken && !reconnecting && !output) ensureSpotifySession();
+  }, [isHost, spotifyToken, reconnecting, output]);
 
   useEffect(() => {
     setPlayerVolume(volume);
@@ -71,7 +69,7 @@ export function useSpotifyPlayer() {
       const latest = useGameStore.getState();
       return activeAttempt.current === attempt
         && !document.hidden && !latest.reconnecting
-        && latest.screen === 'game'
+        && latest.screen === 'game' && latest.spotifyOutput === state.spotifyOutput
         && latest.myId === state.myId && latest.hostId === state.myId
         && latest.roomCode === state.roomCode
         && latest.currentSong?.id === currentSong?.id
@@ -88,55 +86,31 @@ export function useSpotifyPlayer() {
     try {
       useGameStore.setState({ autoplayBlocked: false, spotifyError: null });
       if (route === 'spotify' && trackId) {
-        if (fromGesture) ensureSpotifySession();
+        if (fromGesture && !state.spotifyOutput) ensureSpotifySession();
         beginSpotifyPlaybackAttempt(trackId);
-        let sent = false;
         try {
-          const resumed = canResume && resumeLoadedTrack(trackId);
-          if (resumed) {
-            // resume() can resolve before player_state_changed. Avoid a
-            // second REST transfer that immediately pauses the track again.
-            void resumed.catch(() => {});
-            for (let tick = 0; tick < 12 && isCurrent() && !useGameStore.getState().isPlaying; tick++) {
-              await new Promise(resolve => setTimeout(resolve, 100));
-            }
-            if (!isCurrent() || useGameStore.getState().isPlaying) return;
+          if (!state.spotifyOutput && state.volume === 0) {
+            cancelSpotifyPlaybackAttempt(trackId);
+            useGameStore.setState({ spotifyError: 'Tunes is muted. Tap the speaker icon to unmute, then Play.', autoplayBlocked: true });
+            return;
           }
-          const token = await getSpotifyToken();
-          if (isCurrent()) sent = await playTrack(trackId, token, isCurrent);
-          if (!sent && isCurrent()) {
-            const refreshed = await getSpotifyToken(true);
-            if (isCurrent()) sent = await playTrack(trackId, refreshed, isCurrent);
+          const playing = await playAndCheck(trackId, state.spotifyOutput, canResume, isCurrent);
+          if (!isCurrent()) return;
+          if (playing) {
+            handleSpotifyPlayerStateChange(false, trackId);
+            return;
           }
-          if (sent && isCurrent()) {
-            // HTTP 204 confirms the command, not playback. Some devices
-            // delay or omit the state event, so also check the local SDK.
-            for (let poll = 0; poll < 8; poll++) {
-              if (!isCurrent() || useGameStore.getState().isPlaying) return;
-              if (useGameStore.getState().autoplayBlocked) break;
-              await new Promise(resolve => setTimeout(resolve, 500));
-              if (!isCurrent() || useGameStore.getState().isPlaying) return;
-              const sdkState = await Promise.race([
-                getCurrentState().catch(() => null),
-                new Promise<null>(resolve => setTimeout(() => resolve(null), 500)),
-              ]);
-              if (!isCurrent()) return;
-              const track = sdkState?.track_window?.current_track;
-              if (track && !sdkState.paused && matchesTrack(track, trackId)) {
-                handleSpotifyPlayerStateChange(false, trackId);
-                return;
-              }
-            }
-            error = 'Spotify has not started the song. Tap Play to enable sound on this device.';
-          }
+          error = state.spotifyOutput
+            ? 'The selected speaker did not start. Open Spotify and choose the speaker again.'
+            : 'Spotify didn’t start. Tap Play or choose the Spotify app below.';
         } catch (err) {
-          if (err instanceof SpotifyPlaybackError) error = err.message;
+          error = describePlaybackError(err);
         }
-        if (!isCurrent() || useGameStore.getState().isPlaying) return;
+        if (!isCurrent()) return;
         cancelSpotifyPlaybackAttempt(trackId);
       }
 
-      if (previewUrl && isCurrent()) {
+      if (previewUrl && !state.spotifyOutput && isCurrent()) {
         setUsingFallback(true);
         const played = await playPreviewUrl(previewUrl, fromGesture);
         if (!isCurrent()) return;
@@ -203,9 +177,11 @@ export function useSpotifyPlayer() {
   useEffect(() => {
     if (!isHost || (phase !== 'reveal' && phase !== 'game_over')) return;
     cancelSpotifyPlaybackAttempt();
-    void pause();
+    void pauseOutput(output, currentTrackId).catch(() => {
+      useGameStore.setState({ spotifyError: 'Pause the song in Spotify.' });
+    });
     pauseFallback();
-  }, [isHost, phase]);
+  }, [isHost, phase, output, currentTrackId]);
 
   const togglePlayback = useCallback(() => {
     const state = useGameStore.getState();
@@ -216,13 +192,15 @@ export function useSpotifyPlayer() {
       if (isUsingFallback()) {
         pauseFallback();
       } else {
-        void pause();
+        void pauseOutput(state.spotifyOutput, state.currentTrackId).catch(() => {
+          useGameStore.setState({ spotifyError: 'Pause the song in Spotify.' });
+        });
       }
       useGameStore.setState({ isPlaying: false });
       return;
     }
-    activateElement();
-    if (state.spotifyToken && state.currentTrackId && !state.spotifyReady) {
+    if (!state.spotifyOutput) activateElement();
+    if (state.spotifyToken && state.currentTrackId && !state.spotifyReady && !state.spotifyOutput) {
       ensureSpotifySession();
       useGameStore.setState({ spotifyError: 'Waiting for the Spotify speaker. Reconnect if it stays offline.' });
       return;

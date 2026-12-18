@@ -199,18 +199,22 @@ export function ensureSpotifySession(): void {
       useGameStore.setState({
         spotifyDeviceId: null,
         spotifyReady: false,
-        ...(!usingFallback ? { isPlaying: false } : {}),
+        ...(!usingFallback && !useGameStore.getState().spotifyOutput ? { isPlaying: false } : {}),
       });
       console.log('[Tunes] Device went offline, waiting for reconnection...');
     },
     onError: (message) => {
+      if (useGameStore.getState().spotifyOutput) return;
       useGameStore.setState({ spotifyError: message });
     },
     onAutoplayFailed: () => {
+      if (useGameStore.getState().spotifyOutput) return;
       handleSpotifyAutoplayFailed();
     },
     onStateChange: (paused, track) => {
       const state = useGameStore.getState();
+      if (state.spotifyOutput) return;
+      if (state.testingSound && state.screen === 'lobby') return;
       const trackId = state.currentTrackId && matchesTrack(track, state.currentTrackId)
         ? state.currentTrackId : track.id;
       if (!paused && (
@@ -222,15 +226,18 @@ export function ensureSpotifySession(): void {
         void pauseSpotify();
         return;
       }
-      handleSpotifyPlayerStateChange(paused, trackId);
+      // Buffering can also produce paused=false. Only the position check
+      // may acknowledge a new song to the room.
+      if (paused) handleSpotifyPlayerStateChange(true, trackId);
     },
     onActive: (active) => {
-      if (!active) {
+      if (!active && !useGameStore.getState().spotifyOutput) {
         if (!usingFallback) useGameStore.setState({ isPlaying: false });
         console.log('[Tunes] Player state null — device not yet active');
       }
     },
   }).catch(() => {
+    if (useGameStore.getState().spotifyOutput) return;
     useGameStore.setState({
       spotifyReady: false,
       spotifyError: 'Spotify player could not start. Check your connection or content blocker, then reconnect.',
