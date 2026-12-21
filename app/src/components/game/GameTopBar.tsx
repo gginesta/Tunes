@@ -39,7 +39,7 @@ export function GameTopBar({ volume, VolumeIcon, onToggleMute, onShowHistory, on
     <div className="bg-black/40 border-b border-white/[0.06] z-10 backdrop-blur-sm">
       <div className="flex justify-between gap-1 items-center px-3 py-1.5">
         <div className="flex items-center gap-2 min-w-0">
-          <span className="eq flex-shrink-0"><i /><i /><i /><i /><i /></span>
+          <span className="turn-record" aria-hidden="true" />
           <div className="min-w-0">
             <p className="turn-heading" role="status">
               {isMyTurn ? 'Your turn' : `${activePlayer.name}’s turn`}

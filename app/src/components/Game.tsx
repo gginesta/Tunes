@@ -199,9 +199,10 @@ export function Game() {
           <button
             onClick={handlePlayTap}
             className="btn btn-primary btn-lg w-full"
+            aria-label={hostRecovery ? 'TAP TO RESUME MUSIC' : 'TAP TO PLAY MUSIC'}
           >
             <Play className="w-5 h-5" fill="currentColor" />
-            {hostRecovery ? 'TAP TO RESUME MUSIC' : 'TAP TO PLAY MUSIC'}
+            {hostRecovery ? 'Tap to resume music' : 'Tap to play music'}
           </button>
         </motion.div>
       )}
@@ -305,8 +306,8 @@ export function Game() {
             <button onClick={() => setDecision('skip')} disabled={me.tokens < SKIP_COST} className="btn btn-ghost">
               <SkipForward size={15} /> Skip · {SKIP_COST}★
             </button>
-            <button onClick={handlePlaceCard} disabled={selectedPosition === null || needsGuess} className="btn btn-primary">
-              {needsGuess ? 'Guess first' : 'PLACE CARD'}
+            <button aria-label={needsGuess ? 'Guess first' : 'PLACE CARD'} onClick={handlePlaceCard} disabled={selectedPosition === null || needsGuess} className="btn btn-primary">
+              {needsGuess ? 'Guess first' : 'Place card'}
             </button>
             <button onClick={() => setDecision('buy')} disabled={me.tokens < BUY_CARD_COST || deckSize <= 0}
               className="btn btn-ghost">

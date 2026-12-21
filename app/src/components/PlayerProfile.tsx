@@ -20,11 +20,11 @@ export function PlayerProfile() {
   }, []);
 
   return (
-    <div className="flex flex-col items-center min-h-screen p-6 text-white">
+    <div className="extras flex flex-col items-center min-h-screen p-6 text-white">
       <div className="w-full max-w-lg">
         <button
           onClick={() => setScreen('home')}
-          className="flex items-center gap-2 text-white/60 hover:text-white transition-colors mb-6"
+          className="flex items-center gap-2 text-white hover:text-neon-cyan transition-colors mb-3 min-h-11"
         >
           <ArrowLeft className="w-5 h-5" />
           Back
@@ -33,12 +33,12 @@ export function PlayerProfile() {
         <motion.div
           initial={{ y: -20, opacity: 0 }}
           animate={{ y: 0, opacity: 1 }}
-          className="flex items-center gap-4 mb-8"
+          className="extra-title flex items-center gap-4 mb-6"
         >
           <div className="avatar avatar-lg">{monogram}</div>
           <div>
             <h2 className="font-heading text-2xl font-bold leading-tight">{displayName}</h2>
-            <p className="text-xs text-white/45 tracking-[0.2em] mt-1 font-bold uppercase">My Stats</p>
+            <p className="text-xs text-white/75 tracking-[0.2em] mt-1 font-bold uppercase">My Stats</p>
           </div>
         </motion.div>
 
@@ -50,7 +50,7 @@ export function PlayerProfile() {
           >
             <BarChart3 className="w-16 h-16 text-white/20 mx-auto mb-4" />
             <p className="text-white/60 text-lg font-heading">No stats yet</p>
-            <p className="text-white/40 text-sm mt-1">
+            <p className="text-white/75 text-sm mt-1">
               Play some games as “{displayName}” to start tracking stats!
             </p>
           </motion.div>
@@ -87,9 +87,9 @@ export function PlayerProfile() {
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: 0.2 }}
             >
-              <h2 className="text-[10px] tracking-[0.3em] font-bold mb-3 text-white/45 uppercase">Recent Games</h2>
+              <h2 className="text-[10px] tracking-[0.3em] font-bold mb-3 text-white/75 uppercase">Recent Games</h2>
               {myHistory.length === 0 ? (
-                <p className="text-white/40 text-sm text-center py-8">No game history yet</p>
+                <p className="text-white/75 text-sm text-center py-8">No game history yet</p>
               ) : (
                 <div className="space-y-2">
                   {myHistory.map((game) => (
@@ -101,7 +101,7 @@ export function PlayerProfile() {
                         <span className="text-sm text-white/75">
                           {formatDate(game.playedAt)}
                         </span>
-                        <span className="text-xs text-white/40 capitalize">{game.mode}</span>
+                        <span className="text-xs text-white/75 capitalize">{game.mode}</span>
                       </div>
                       <div className="flex items-center gap-3">
                         <span className="text-xs text-white/50 tabular-nums">
@@ -134,7 +134,7 @@ function StatCard({ label, value, color }: { label: string; value: string; color
   return (
     <div className="panel p-4 flex flex-col items-center gap-1.5">
       <span className={`font-display text-3xl tabular-nums ${colorClass}`}>{value}</span>
-      <span className="text-[10px] text-white/45 font-bold uppercase tracking-[0.2em]">{label}</span>
+      <span className="text-[10px] text-white/75 font-bold uppercase tracking-[0.2em]">{label}</span>
     </div>
   );
 }

@@ -1,3 +1,5 @@
+import { Sprinkles } from '../PartyArt';
+import { Needle } from '../Needle';
 import { Play, Pause } from 'lucide-react';
 import { motion } from 'motion/react';
 import type { GameMode, GamePhase } from '@tunes/shared';
@@ -33,12 +35,13 @@ export function VinylDeck({
       className={`deck ${phase === 'challenge' || (isMyTurn && (mode === 'expert' || mode === 'pro')) ? 'deck-small' : ''}`}
     >
       <div aria-hidden={phase !== 'playing' || !isSpotifyHost} className={`disc relative ${isCoop ? 'vinyl-cyan' : ''}`}>
+        <Sprinkles />
         <div aria-hidden="true" className={`vinyl ${(isSpotifyHost ? !isPlayingMusic : waiting) && phase === 'playing' ? 'vinyl-paused' : ''}`} />
         <div className="vinyl-label">
           {isSpotifyHost && phase === 'playing' && !isPlayingMusic ? (
             <button
               onClick={togglePlayback}
-              className="w-full h-full rounded-full flex items-center justify-center text-[#0a0318] animate-pulse"
+              className="w-full h-full rounded-full flex items-center justify-center text-[#0a0318]"
               aria-label="Play"
             >
               <Play className="w-10 h-10" fill="currentColor" />
@@ -55,12 +58,11 @@ export function VinylDeck({
             <span className="font-chunky text-5xl leading-none">?</span>
           )}
         </div>
-        <div className="tonearm" />
-        <span className="eq absolute top-2 left-2"><i /><i /><i /><i /><i /></span>
+        <Needle />
       </div>
 
       <div className="deck-copy">
-        <p>{phase === 'challenge' ? isCoop ? 'Checking placement' : 'Card placed' : waiting ? 'Sound check' :
+        <p><span aria-hidden="true" className="eq"><i /><i /><i /><i /><i /></span>{phase === 'challenge' ? isCoop ? 'Checking placement' : 'Card placed' : waiting ? 'Sound check' :
           isSpotifyHost && !isPlayingMusic ? 'Music paused' : 'Mystery track'}</p>
         <strong>{phase === 'challenge'
           ? isCoop ? 'Did you get it?' : isMyTurn ? 'Any challengers?' : 'Right spot?'

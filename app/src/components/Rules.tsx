@@ -58,8 +58,8 @@ export function Rules() {
   ];
 
   return (
-    <div className="flex flex-col min-h-screen p-6 text-white">
-      <div className="flex items-center gap-4 mb-8">
+    <div className="extras flex flex-col min-h-screen p-6 text-white">
+      <div className="extra-title flex items-center gap-4 mb-6 max-w-lg mx-auto w-full">
         <button
           onClick={() => setScreen('home')}
           className="btn-icon"
