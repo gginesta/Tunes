@@ -1,3 +1,4 @@
+import { PartyRecord } from './PartyArt';
 import { useState, useCallback, useEffect } from 'react';
 import { Users, Crown, Settings, LogOut, Play, Music, ListMusic, Link, Share2, ChevronDown, Globe, CheckCircle, XCircle, ArrowDownToLine } from 'lucide-react';
 import { motion } from 'motion/react';
@@ -258,6 +259,7 @@ export function Lobby() {
 
   return (
     <main className="green-room">
+      <div className="room-band"><PartyRecord /><strong>Tunes</strong></div>
       <header className="room-ticket">
         <button onClick={handleLeave} aria-label="Leave" className="btn-icon"><LogOut size={19} /></button>
         <div>
@@ -673,8 +675,8 @@ export function Lobby() {
         <div className="start-bar">
           {error && <p role="alert" className="text-red-200">{error}</p>}
           {startHint && <p role="status">{startHint}</p>}
-          <button onClick={handleStart} disabled={starting || !!startHint} className="btn btn-primary btn-lg w-full">
-            <Play className="w-5 h-5 fill-current" />{starting ? 'STARTING…' : 'START GAME'}
+          <button aria-label={starting ? 'STARTING…' : 'START GAME'} onClick={handleStart} disabled={starting || !!startHint} className="btn btn-primary btn-lg w-full">
+            <Play className="w-5 h-5 fill-current" />{starting ? 'Starting…' : 'Start game'}
           </button>
         </div>
       )}

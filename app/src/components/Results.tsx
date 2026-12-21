@@ -1,3 +1,4 @@
+import { PartyRecord, Sprinkles } from './PartyArt';
 import { useState } from 'react';
 import { Home, RotateCcw, Medal, Coins, Zap, Target, Flame, Swords, Music, Clock, MapPin } from 'lucide-react';
 import { motion } from 'motion/react';
@@ -124,15 +125,13 @@ export function Results() {
         initial={{ scale: 0.8, opacity: 0 }}
         animate={{ scale: 1, opacity: 1 }}
         transition={{ type: 'spring', stiffness: 200, damping: 20 }}
-        className="panel-raised flex flex-col items-center mt-2 mb-5 p-5 max-w-md mx-auto w-full"
+        className="victory panel-raised flex flex-col items-center mt-2 mb-5 p-5 max-w-md mx-auto w-full"
       >
-        <div className="relative mb-3 text-6xl" aria-hidden>
-          {isCoop ? '🎧' : '🏆'}
-        </div>
-        <h1 className={`font-display text-3xl text-center text-balance mb-2 leading-none ${isCoop ? 'text-neon-cyan text-glow-cyan' : 'text-neon-amber text-glow-amber'}`}>
+        <div className="victory-art"><Sprinkles /><PartyRecord /></div>
+        <h1 className="text-3xl text-center text-balance mb-2 leading-none">
           {isCoop ? (sharedTimeline.length >= settings.cardsToWin ? 'TEAM WINS!' : 'DECK FINISHED') : `${winner.name.toUpperCase()} WINS!`}
         </h1>
-        <p className={`font-display text-6xl tabular-nums leading-none ${isCoop ? 'text-neon-cyan' : 'text-neon-pink text-glow-pink'}`}>
+        <p className="font-display text-5xl tabular-nums leading-none">
           {isCoop ? sharedTimeline.length : winner.timeline.length}
         </p>
         <p className="text-white/55 text-sm mt-1 uppercase tracking-[0.25em] font-bold">
@@ -270,10 +269,11 @@ export function Results() {
         {isHost ? (
           <button
             onClick={handlePlayAgain}
+            aria-label="PLAY AGAIN"
             className="btn btn-primary btn-lg w-full"
           >
             <RotateCcw className="w-5 h-5" />
-            PLAY AGAIN
+            Play again
           </button>
         ) : (
           <div role="status" className="flex items-center justify-center gap-2 text-white/80">

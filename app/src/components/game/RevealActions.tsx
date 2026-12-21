@@ -25,35 +25,22 @@ export function RevealActions({ onContinue }: RevealActionsProps) {
   const later = timeline.find(card => card.year > year)?.year;
   const correctSpot = timeline.some(card => card.year === year) ? `Next to ${year}`
     : earlier && later ? `Between ${earlier} and ${later}` : earlier ? `After ${earlier}` : `Before ${later}`;
+  const thief = lastReveal.stolenBy === myId ? 'You' : players[lastReveal.stolenBy ?? '']?.name;
+  const result = lastReveal.correct ? `${owner} kept the card`
+    : lastReveal.stolenBy ? `${thief ?? 'A challenger'} stole the card!`
+    : lastReveal.modeResult?.coopPenalty ? 'Card lost · −1 ★'
+    : 'Card discarded';
   return (
     <>
+      <p role="status" className={`text-lg font-bold mt-2 ${lastReveal.correct || lastReveal.stolenBy === myId ? 'text-neon-cyan' : 'text-orange-200'}`}>
+        {result}
+      </p>
       {timeline.length > 0 && !lastReveal.correct && !lastReveal.modeResult?.placementCorrect && (
         <p className="text-sm text-neon-amber mt-2">Right spot · {correctSpot}</p>
       )}
-      <p role="status" className="mt-3 text-center font-bold">
-        {lastReveal.correct ? `${owner} kept the card` : lastReveal.stolenBy ? 'The challenger wins the card' : 'Card discarded'}
-      </p>
-      {/* Challenge result feedback — based on outcome, not position validity */}
-      {phase === 'reveal' && lastReveal && challengers.includes(myId) && (
-        <motion.div
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          className={`mt-4 px-5 py-2.5 rounded-xl text-sm font-bold border ${
-            lastReveal.stolenBy === myId
-              ? 'bg-green-500/20 text-green-400 border-green-500/30'
-              : 'bg-red-500/20 text-red-400 border-red-500/30'
-          }`}
-        >
-          {lastReveal.stolenBy === myId
-            ? 'You stole the card!'
-            : lastReveal.correct
-              ? 'Placement correct · Challenge lost'
-              : lastReveal.stolenBy
-                ? `${players[lastReveal.stolenBy]?.name || 'Another challenger'} stole the card`
-                : 'No challenger picked the right spot'}
-        </motion.div>
+      {challengers.includes(myId) && lastReveal.stolenBy !== myId && (
+        <p className="text-sm text-white/75">Challenge lost · −1 ★</p>
       )}
-
       {/* Reveal: Continue button */}
       {hostId === myId ? (
         <motion.button

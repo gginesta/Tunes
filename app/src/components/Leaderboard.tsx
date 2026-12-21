@@ -23,11 +23,11 @@ export function Leaderboard() {
   }, []);
 
   return (
-    <div className="flex flex-col items-center min-h-screen p-6 text-white">
+    <div className="extras flex flex-col items-center min-h-screen p-6 text-white">
       <div className="w-full max-w-lg">
         <button
           onClick={() => setScreen('home')}
-          className="flex items-center gap-2 text-white/60 hover:text-white transition-colors mb-6"
+          className="flex items-center gap-2 text-white hover:text-neon-cyan transition-colors mb-3 min-h-11"
         >
           <ArrowLeft className="w-5 h-5" />
           Back
@@ -36,7 +36,7 @@ export function Leaderboard() {
         <motion.div
           initial={{ y: -20, opacity: 0 }}
           animate={{ y: 0, opacity: 1 }}
-          className="flex items-center gap-3 mb-8"
+          className="extra-title flex items-center gap-3 mb-6"
         >
           <Trophy className="w-8 h-8 text-neon-amber" />
           <h1 className="font-heading text-3xl font-black tracking-tight">Leaderboard</h1>
@@ -50,7 +50,7 @@ export function Leaderboard() {
           >
             <div className="text-6xl mb-3">🏆</div>
             <p className="text-white/60 text-lg font-heading">No games played yet</p>
-            <p className="text-white/40 text-sm mt-1">
+            <p className="text-white/75 text-sm mt-1">
               Play some games to see the leaderboard!
             </p>
           </motion.div>
@@ -62,7 +62,7 @@ export function Leaderboard() {
             className="space-y-2"
           >
             {/* Table header */}
-            <div className="grid grid-cols-[32px_1fr_48px_48px_56px_48px] gap-2 px-4 py-2 text-[10px] font-bold text-white/40 uppercase tracking-[0.2em]">
+            <div className="grid grid-cols-[32px_1fr_48px_48px_56px_48px] gap-2 px-4 py-2 text-[10px] font-bold text-white/75 uppercase tracking-[0.2em]">
               <span>#</span>
               <span>Player</span>
               <span className="text-right">Wins</span>
@@ -94,7 +94,7 @@ export function Leaderboard() {
                         {RANK_LABEL[rank - 1]}
                       </span>
                     ) : (
-                      <span className="text-sm text-white/45 font-bold tabular-nums">{rank}</span>
+                      <span className="text-sm text-white/75 font-bold tabular-nums">{rank}</span>
                     )}
                   </span>
                   <span className="truncate flex items-center gap-1.5">
