@@ -33,6 +33,7 @@ export interface ClientToServerEvents {
   'skip-song': () => void;
   'buy-card': () => void;
   'confirm-reveal': () => void;
+  'ready-for-reveal': (data: { songId: string }) => void;
   'restart-game': () => void;
   'buzz': () => void;
   'get-leaderboard': () => void;
@@ -47,11 +48,13 @@ export interface ServerToClientEvents {
   'player-left': (playerId: string) => void;
   'settings-updated': (settings: GameSettings) => void;
   'game-started': (data: { gameState: Room['gameState']; anchorCards?: Record<string, SongCard> }) => void;
-  'new-turn': (data: { turnPlayerId: string; songCard: Partial<SongCard> }) => void;
+  'new-turn': (data: { turnPlayerId: string; songCard: Partial<SongCard>; deckSize?: number }) => void;
+  'card-bought': (data: { playerId: string; deckSize: number }) => void;
   'turn-started': (data: { turnPlayerId: string; turnDeadline: number }) => void;
   'play-song': (data: { spotifyTrackId: string; previewUrl?: string }) => void;
   'card-placed': (data: { playerId: string; position: number; challengeDeadline?: number }) => void;
   'challenge-made': (data: { challengerId: string; position?: number }) => void;
+  'reveal-readiness': (data: { playerIds: string[] }) => void;
   'reveal': (data: RevealResult) => void;
   'shared-timeline-updated': (data: { timeline: SongCard[] }) => void;
   'tokens-updated': (data: { playerId: string; tokens: number }) => void;

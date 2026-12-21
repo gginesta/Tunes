@@ -94,9 +94,9 @@ export function WaitingState() {
   };
 
   return (
-    <div className="mt-3 flex flex-col items-center w-full max-w-md mx-auto px-2">
+    <div className="side-games">
       {/* Trivia panel */}
-      <div className="w-full panel p-5 mb-4">
+      <details><summary>Play trivia</summary><div className="panel p-4">
         {question && (
           <>
             <div className="flex items-center justify-between mb-3">
@@ -134,25 +134,25 @@ export function WaitingState() {
             </AnimatePresence>
           </>
         )}
-      </div>
+      </div></details>
 
       {/* Buzz button */}
       <button
         onClick={handleBuzz}
         disabled={hasBuzzed}
-        className={`w-full py-4 rounded-2xl font-bold text-lg flex items-center justify-center gap-3 border-2 transition-all duration-200 ${
+        className={`py-2 rounded-xl font-bold text-sm flex items-center justify-center gap-3 border-2 transition-all duration-200 ${
           hasBuzzed
             ? 'bg-green-500/20 border-green-500/40 text-green-300'
-            : 'bg-gradient-to-r from-neon-amber to-orange-400 border-neon-amber text-[#0a0318] glow-amber animate-buzz-pulse'
+            : 'bg-gradient-to-r from-neon-amber to-orange-400 border-neon-amber text-[#0a0318] '
         }`}
       >
         <Zap className="w-6 h-6" />
-        {hasBuzzed ? 'Buzzed!' : 'I Know This!'}
+        {hasBuzzed ? 'Buzzed!' : 'Buzz in!'}
       </button>
 
       {/* Buzzed players */}
       {buzzedPlayers.length > 0 && (
-        <div className="mt-3 flex flex-wrap justify-center gap-2">
+        <div className="col-span-2 flex flex-wrap justify-center gap-2">
           <AnimatePresence>
             {buzzedPlayers.map((pid) => {
               const player = players[pid];

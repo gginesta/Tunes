@@ -165,6 +165,55 @@ afterEach(() => {
 // startGame
 // ---------------------------------------------------------------------------
 
+describe('ready to reveal', () => {
+  it('waits for the active player and resolves once even on duplicate taps', () => {
+    const song = makeCard(2000);
+    const { engine, room, eventsOf } = setupAtFirstTurn({
+      popOrder: [makeCard(1990), makeCard(1985), song, makeCard(2001)],
+    });
+    engine.placeCard('p1', 1);
+    engine.readyForReveal('p2', song.id);
+    engine.readyForReveal('p2', song.id);
+    engine.challenge('p2', 0);
+    engine.readyForReveal('p1', 'old-card');
+    expect(room.gameState.phase).toBe('challenge');
+    expect(room.players.p2.tokens).toBe(STARTING_TOKENS);
+    engine.readyForReveal('p1', song.id);
+    expect(room.gameState.phase).toBe('reveal');
+    vi.advanceTimersByTime(CHALLENGE_WINDOW_MS);
+    expect(eventsOf('reveal')).toHaveLength(1);
+    engine.confirmReveal('p2');
+    expect(room.gameState.phase).toBe('reveal');
+    engine.confirmReveal('p1');
+    expect(room.gameState.readyForReveal).toEqual([]);
+  });
+
+  it('includes challenges in the count and still awards the stolen card', () => {
+    const song = makeCard(2000);
+    const { engine, room } = setupAtFirstTurn({ popOrder: [makeCard(1990), makeCard(1985), song] });
+    engine.placeCard('p1', 0);
+    engine.readyForReveal('p1', song.id);
+    expect(room.gameState.phase).toBe('challenge');
+    engine.challenge('p2', 1);
+    expect(room.gameState.phase).toBe('reveal');
+    expect(years(room.players.p2.timeline)).toEqual([1985, 2000]);
+  });
+
+  it('keeps the deadline for a missing response and allows a final Pro guess', () => {
+    const song = makeCard(2000);
+    const { engine, room } = setupAtFirstTurn({
+      popOrder: [makeCard(1990), makeCard(1985), song], settings: { mode: 'pro' },
+    });
+    engine.placeCard('p1', 1);
+    engine.readyForReveal('p2', song.id);
+    vi.advanceTimersByTime(CHALLENGE_WINDOW_MS - 1);
+    expect(room.gameState.phase).toBe('challenge');
+    engine.nameSong('p1', { title: song.title, artist: song.artist });
+    vi.advanceTimersByTime(1);
+    expect(years(room.players.p1.timeline)).toEqual([1990, 2000]);
+  });
+});
+
 describe('startGame (original mode)', () => {
   it('deals one anchor card per player, sets tokens, turn order, phase and deck size', () => {
     const a1 = makeCard(1990);

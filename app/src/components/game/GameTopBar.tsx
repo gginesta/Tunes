@@ -11,13 +11,6 @@ const MODE_LABELS: Record<GameMode, string> = {
   coop: 'Co-op',
 };
 
-const MODE_CHIP_CLASS: Record<GameMode, string> = {
-  original: 'chip chip-mode-original',
-  pro: 'chip chip-mode-pro',
-  expert: 'chip chip-mode-expert',
-  coop: 'chip chip-mode-coop',
-};
-
 interface GameTopBarProps {
   volume: number;
   VolumeIcon: LucideIcon;
@@ -44,16 +37,15 @@ export function GameTopBar({ volume, VolumeIcon, onToggleMute, onShowHistory, on
 
   return (
     <div className="bg-black/40 border-b border-white/[0.06] z-10 backdrop-blur-sm">
-      <div className="flex justify-between items-center px-3 py-2">
+      <div className="flex justify-between gap-1 items-center px-3 py-1.5">
         <div className="flex items-center gap-2 min-w-0">
           <span className="eq flex-shrink-0"><i /><i /><i /><i /><i /></span>
-          <p className="font-chunky text-neon-pink text-sm truncate text-glow-pink">
-            {isMyTurn ? 'YOUR TURN' : `${activePlayer.name.toUpperCase()}'S TURN`}
-          </p>
-          <span className={`${MODE_CHIP_CLASS[mode]} flex-shrink-0`}>
-            {MODE_LABELS[mode]}
-          </span>
-          <span className="text-[10px] text-white/40 flex-shrink-0 tabular-nums uppercase tracking-wider">{deckSize} left</span>
+          <div className="min-w-0">
+            <p className="turn-heading" role="status">
+              {isMyTurn ? 'Your turn' : `${activePlayer.name}’s turn`}
+            </p>
+            <span className="text-xs text-white/75">{MODE_LABELS[mode]} · {deckSize} songs left</span>
+          </div>
         </div>
         <div className="flex items-center gap-1 flex-shrink-0">
           <button

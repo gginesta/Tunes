@@ -1,5 +1,11 @@
-import { motion } from 'motion/react';
+import { useState } from 'react';
+import { ChevronDown } from 'lucide-react';
+import { MAX_TOKENS } from '@tunes/shared';
 import { useGameStore } from '../../store';
+
+export function validYear(value: string) {
+  return /^\d{4}$/.test(value) && Number(value) >= 1000 && Number(value) <= 3000;
+}
 
 interface NamingFormProps {
   guessTitle: string;
@@ -35,87 +41,48 @@ export function NamingForm({
   // Whether song naming is required for the active player
   const songNamingRequired = mode === 'pro' || mode === 'expert';
 
-  if (!me) return null;
-
+  const [open, setOpen] = useState(false);
+  const ready = useGameStore(s => s.readyForReveal.includes(s.myId));
+  if (!me || !isMyTurn || ready || (phase !== 'playing' && phase !== 'challenge')) return null;
+  if (songNameResult?.playerId === myId) {
+    return (
+      <p role="status" className={`text-sm font-bold ${songNameResult.correct ? 'text-green-300' : 'text-red-300'}`}>
+        {songNameResult.correct
+          ? `Song correct! ${me.tokens >= MAX_TOKENS ? 'Tokens full' : '+1 ★'}${mode === 'expert' ? ' · Year checked at reveal' : ''}`
+          : `${!songNameResult.titleMatch ? 'Title' : 'Artist'} missed · ${songNamingRequired ? 'You can’t keep this card' : 'You can still win the card'}`}
+      </p>
+    );
+  }
+  const complete = !!guessTitle.trim() && (!songNamingRequired || !!guessArtist.trim())
+    && (mode !== 'expert' || validYear(guessYear));
   return (
-    <>
-      {/* Song naming inputs — visible during playing AND challenge phases */}
-      {isMyTurn && (phase === 'playing' || phase === 'challenge') && !(songNameResult?.playerId === myId) && (
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="mt-5 w-full max-w-xs space-y-3"
-        >
-          {songNamingRequired && (
-            <div className={`text-center text-[11px] font-bold px-3 py-2 rounded-xl border uppercase tracking-[0.15em] ${
-              mode === 'expert'
-                ? 'bg-red-500/10 text-red-300 border-red-500/30'
-                : 'bg-neon-violet/10 text-neon-violet border-neon-violet/30'
-            }`}>
-              {mode === 'expert'
-                ? 'Required: Name the song + exact year'
-                : 'Required: Name the song to keep the card'}
-            </div>
-          )}
-          <input
-            type="text"
-            name="song-title-guess"
-            placeholder={songNamingRequired ? 'Song Title (Required)' : 'Guess Title (Optional, +1 token)'}
-            value={guessTitle}
-            onChange={(e) => onTitleChange(e.target.value)}
-            autoComplete="off"
-            autoCorrect="on"
-            autoCapitalize="sentences"
-            spellCheck={true}
-            enterKeyHint="next"
-            className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-base text-white placeholder-white/30 focus:outline-none focus:border-neon-pink focus:bg-neon-pink/5 transition-all"
-          />
-          <input
-            type="text"
-            name="song-artist-guess"
-            placeholder={songNamingRequired ? 'Artist (Required)' : 'Guess Artist (Optional)'}
-            value={guessArtist}
-            onChange={(e) => onArtistChange(e.target.value)}
-            autoComplete="off"
-            autoCorrect="on"
-            autoCapitalize="words"
-            spellCheck={true}
-            enterKeyHint="done"
-            className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-base text-white placeholder-white/30 focus:outline-none focus:border-neon-pink focus:bg-neon-pink/5 transition-all"
-          />
-          {mode === 'expert' && (
-            <input
-              type="number"
-              placeholder="Exact Year (Required)"
-              value={guessYear}
-              onChange={(e) => onYearChange(e.target.value)}
-              autoComplete="off"
-              className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-base text-white placeholder-white/30 tabular-nums focus:outline-none focus:border-neon-pink focus:bg-neon-pink/5 transition-all"
-            />
-          )}
-          {guessTitle ? (
-            <button
-              onClick={onSubmit}
-              className="btn btn-primary w-full"
-              style={{ background: 'linear-gradient(135deg, var(--color-neon-violet), #c084fc)', boxShadow: '0 0 24px rgba(168,85,247,0.4)' }}
-            >
-              Submit Song Guess
-            </button>
-          ) : null}
-        </motion.div>
+    <div className="guess">
+      {!songNamingRequired && (
+        <button className="bonus" aria-expanded={open} onClick={() => setOpen(!open)}>
+          Know the title? <strong>{me.tokens >= MAX_TOKENS ? 'Tokens full' : '+1 ★'}</strong><ChevronDown size={16} />
+        </button>
       )}
-      {/* Song guess result (shown after submission) */}
-      {isMyTurn && songNameResult?.playerId === myId && (
-        <div className={`mt-3 text-center py-2 px-4 rounded-xl text-sm font-bold ${
-          songNameResult.correct
-            ? 'bg-green-500/20 text-green-400 border border-green-500/30'
-            : 'bg-red-500/20 text-red-400 border border-red-500/30'
-        }`}>
-          {songNameResult.correct
-            ? me.tokens >= 5 ? 'Correct! (Max tokens reached)' : 'Correct! +1 Token'
-            : `Wrong — ${!songNameResult.titleMatch ? 'title incorrect' : 'artist incorrect'} (one attempt per song)`}
-        </div>
+      {(open || songNamingRequired) && (
+        <form onSubmit={e => { e.preventDefault(); if (complete) onSubmit(); }}>
+          <p>{songNamingRequired ? 'To keep the card, get every field right.' : 'Optional bonus.'} One try.</p>
+          <div className="flex gap-2">
+            <input aria-label="Song title" name="song-title-guess" placeholder="Song title" autoComplete="off"
+              maxLength={500} value={guessTitle} onChange={e => onTitleChange(e.target.value)} required />
+            {songNamingRequired && (
+              <input aria-label="Artist" name="song-artist-guess" placeholder="Artist" autoComplete="off"
+                maxLength={500} value={guessArtist} onChange={e => onArtistChange(e.target.value)} required />
+            )}
+          </div>
+          <div className="flex gap-2">
+            {mode === 'expert' && (
+              <input aria-label="Exact year" inputMode="numeric" placeholder="Year (YYYY)" autoComplete="off"
+                maxLength={4} value={guessYear} onChange={e => onYearChange(e.target.value.replace(/\D/g, ''))} required />
+            )}
+            <button className="btn btn-secondary flex-1" disabled={!complete}>Submit guess</button>
+          </div>
+          {mode === 'expert' && guessYear && !validYear(guessYear) && <p role="status">Enter a four-digit year between 1000 and 3000.</p>}
+        </form>
       )}
-    </>
+    </div>
   );
 }

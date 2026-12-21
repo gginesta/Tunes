@@ -56,6 +56,7 @@ interface GameStore {
   currentSong: Partial<SongCard> | null;
   pendingPlacement: number | null;
   challengers: string[];
+  readyForReveal: string[];
   deckSize: number;
 
   // Shared timeline (co-op)
@@ -186,6 +187,7 @@ const initialState = {
   currentSong: null,
   pendingPlacement: null,
   challengers: [],
+  readyForReveal: [],
   deckSize: 0,
   sharedTimeline: [] as SongCard[],
   challengeDeadline: null as number | null,
@@ -354,6 +356,8 @@ export const useGameStore = create<GameStore>((set) => ({
       currentSong: room.gameState.currentSong,
       pendingPlacement: room.gameState.pendingPlacement,
       challengers: room.gameState.challengers,
+      readyForReveal: room.gameState.readyForReveal ?? [],
+      songNameResult: room.gameState.activeGuess ?? null,
       deckSize: room.gameState.deckSize,
       sharedTimeline: room.gameState.sharedTimeline || [],
     }),

@@ -1,5 +1,6 @@
 import { ArrowLeft, Music, Target, Coins, Zap } from 'lucide-react';
 import { motion } from 'motion/react';
+import { SKIP_COST, CHALLENGE_COST, BUY_CARD_COST, CHALLENGE_WINDOW_MS, TURN_TIME_MS, STARTING_TOKENS, MAX_TOKENS } from '@tunes/shared';
 import { useGameStore } from '../store';
 
 type RuleColor = 'pink' | 'cyan' | 'amber' | 'violet';
@@ -18,43 +19,40 @@ export function Rules() {
     {
       icon: <Target className="w-6 h-6" />,
       color: 'pink',
-      title: 'Objective',
-      content:
-        'Be the first player to collect the target number of song cards by correctly placing them in chronological order on your timeline.',
+      title: 'Build a timeline',
+      content: 'Put songs in release order. Start with one song and race to the target number of cards. The host picks the target and plays music for the table.',
     },
     {
       icon: <Music className="w-6 h-6" />,
       color: 'cyan',
-      title: 'How to Play',
+      title: 'Your first turn',
       items: [
-        'Each round, a mystery song plays for all players.',
-        "The active player must place the song card on their timeline in the correct chronological position.",
-        'Other players can challenge the placement by spending a token.',
-        'After the challenge window, the song is revealed.',
-        'If placement is correct, the active player keeps the card.',
-        'If incorrect and someone challenged, the first challenger steals the card!',
+        `When the music starts, you have ${TURN_TIME_MS / 1000} seconds. Tap a + on your timeline, then Place Card.`,
+        'Already have 1984 and 1996? If the song came out in 1990, tap the gap between them. Songs from the same year can go on either side of each other.',
+        `Others have ${CHALLENGE_WINDOW_MS / 1000} seconds to pick a different gap and challenge. If you miss, the first challenger with a valid placement steals the card.`,
+        'Ready to reveal and Looks good let everyone finish early. The host taps Continue for the next song.',
       ],
     },
     {
       icon: <Coins className="w-6 h-6" />,
       color: 'amber',
-      title: 'Tokens',
+      title: 'Spend your stars',
       items: [
-        'Skip a song: costs 1 token',
-        'Challenge a placement: costs 1 token',
-        'Buy a card (auto-placed): costs 3 tokens',
-        'Name the song correctly: earn 1 token',
+        `Start with ${STARTING_TOKENS} ★. Name the song to earn one more, up to ${MAX_TOKENS} ★. You get one guess.`,
+        `${SKIP_COST} ★ skips the song and ends your turn.`,
+        `${CHALLENGE_COST} ★ challenges a placement, even if your challenge fails.`,
+        `${BUY_CARD_COST} ★ buys a random card and puts it in order for you. Keep playing your turn.`,
       ],
     },
     {
       icon: <Zap className="w-6 h-6" />,
       color: 'violet',
-      title: 'Game Modes',
+      title: 'Game modes',
       items: [
-        'Original: Place the card in the correct chronological spot to keep it. Optionally name the song for a bonus token.',
-        'Pro: You must place the card correctly AND name the song (title + artist). If you don\'t name it, the card is lost even if placed correctly.',
-        'Expert: The ultimate challenge — place correctly, name the song, AND guess the exact release year. All three must be right to keep the card.',
-        'Co-op: All players share one timeline and work together. No challenges. Wrong placement costs the active player 1 token. Reach the target together to win!',
+        'Original · Place the song correctly to keep it. Guess the title for a bonus star.',
+        'Pro · Get the title, artist and placement right.',
+        'Expert · Get all three right and guess the exact year.',
+        'Co-op · Build a shared timeline together. A wrong placement costs the active player a star. There are no challenges.',
       ],
     },
   ];
