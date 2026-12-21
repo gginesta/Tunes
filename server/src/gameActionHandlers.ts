@@ -47,6 +47,15 @@ export function registerGameActionHandlers(socket: TunesSocket, deps: GameAction
     persistRoom(mapping.code);
   });
 
+  socket.on('ready-for-reveal', (data) => {
+    if (!isRecord(data) || !isShortString(data.songId)) return;
+    const engine = getEngine(socket);
+    const mapping = getMapping(socket.id);
+    if (!engine || !mapping) return;
+    engine.readyForReveal(mapping.playerId, data.songId);
+    persistRoom(mapping.code);
+  });
+
   socket.on('challenge', (data) => {
     const engine = getEngine(socket);
     const mapping = getMapping(socket.id);
@@ -55,6 +64,8 @@ export function registerGameActionHandlers(socket: TunesSocket, deps: GameAction
     const result = engine.challenge(mapping.playerId, position);
     if (result.error) {
       socket.emit('error', { message: result.error });
+    } else {
+      persistRoom(mapping.code);
     }
   });
 

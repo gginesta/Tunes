@@ -1,9 +1,8 @@
-@import url('https://fonts.googleapis.com/css2?family=Bowlby+One&family=Unbounded:wght@500;700;900&family=Space+Grotesk:wght@400;500;600;700&display=swap');
 @import "tailwindcss";
 
 @theme {
-  --font-sans: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
-  --font-heading: "Unbounded", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Space Grotesk Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-heading: "Unbounded Variable", ui-sans-serif, system-ui, sans-serif;
   --font-display: "Bowlby One", ui-sans-serif, system-ui, sans-serif;
   --font-chunky: "Bowlby One", ui-sans-serif, system-ui, sans-serif;
 

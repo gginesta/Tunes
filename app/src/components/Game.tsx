@@ -9,10 +9,10 @@ import { useSpotifyPlayer } from '../hooks/useSpotifyPlayer';
 import { useGameTimers } from '../hooks/useGameTimers';
 import { useGameSounds } from '../hooks/useGameSounds';
 import { preUnlockAudio } from '../services/spotifyPlayer';
-import { SKIP_COST, BUY_CARD_COST } from '@tunes/shared';
+import { SKIP_COST, BUY_CARD_COST, TURN_TIME_MS, CHALLENGE_WINDOW_MS } from '@tunes/shared';
 import { SongHistory } from './SongHistory';
 import { WaitingState } from './WaitingState';
-import { StopConfirmDialog } from './game/StopConfirmDialog';
+import { ConfirmDialog, type Decision } from './game/StopConfirmDialog';
 import { BuzzAlert } from './game/BuzzAlert';
 import { AnchorCardsOverlay } from './game/AnchorCardsOverlay';
 import { GameTopBar } from './game/GameTopBar';
@@ -20,7 +20,7 @@ import { DisconnectBanners } from './game/DisconnectBanners';
 import { RevealOverlay } from './game/RevealOverlay';
 import { VinylDeck } from './game/VinylDeck';
 import { RevealActions } from './game/RevealActions';
-import { NamingForm } from './game/NamingForm';
+import { NamingForm, validYear } from './game/NamingForm';
 import { ChallengeBar } from './game/ChallengeBar';
 import { TimelineStrip } from './game/TimelineStrip';
 
@@ -44,28 +44,24 @@ export function Game() {
   const waitingForMusic = useGameStore((s) => s.phase === 'playing' && !!s.currentSong && !s.turnDeadline);
   const hasCurrentMusic = useGameStore((s) => !!(s.currentTrackId || s.currentPreviewUrl));
 
-  // Stop game confirmation
-  const [showStopConfirm, setShowStopConfirm] = useState(false);
-
-  const [noChallengeClicked, setNoChallengeClicked] = useState(false);
+  const [decision, setDecision] = useState<Decision | null>(null);
   const [showHistory, setShowHistory] = useState(false);
 
   const [guessTitle, setGuessTitle] = useState('');
   const [guessArtist, setGuessArtist] = useState('');
   const [guessYear, setGuessYear] = useState('');
   const [selectedPosition, setSelectedPosition] = useState<number | null>(null);
-  const [buyCardToast, setBuyCardToast] = useState(false);
+  const deckSize = useGameStore(s => s.deckSize);
+  const timelineSize = useGameStore(s => s.settings.mode === 'coop' ? s.sharedTimeline.length : s.players[s.myId]?.timeline.length);
   const songNameResult = useGameStore((s) => s.songNameResult);
 
   // Timeline toggle: view own vs active player's timeline
   const [viewingOwnTimeline, setViewingOwnTimeline] = useState(false);
-  // Auto-reset to active player's timeline on turn change
-  useEffect(() => { setViewingOwnTimeline(false); }, [currentTurnPlayerId]);
-
-  // Reset "no challenge" when phase changes
   useEffect(() => {
-    if (phase !== 'challenge') setNoChallengeClicked(false);
-  }, [phase]);
+    setViewingOwnTimeline(false);
+    setDecision(null);
+    setSelectedPosition(null);
+  }, [phase, currentCardId, timelineSize, currentTurnPlayerId]);
 
   // Countdown timers (challenge / turn / disconnect)
   const { countdown, turnCountdown, disconnectCountdowns } = useGameTimers();
@@ -95,8 +91,7 @@ export function Game() {
     setGuessTitle('');
     setGuessArtist('');
     setGuessYear('');
-    useGameStore.setState({ songNameResult: null });
-  }, [currentTurnPlayerId]);
+  }, [currentTurnPlayerId, currentCardId]);
 
   const needsPlayButton = isHost && !reconnecting && !isPlayingMusic && hasCurrentMusic
     && ((phase === 'playing' && (!musicStarted || autoplayBlocked)) || (!!hostRecovery && (phase === 'playing' || phase === 'challenge')));
@@ -121,18 +116,15 @@ export function Game() {
 
   if (!me || !activePlayer) return null;
 
+  const locked = !!(reconnecting || hostRecovery || waitingForMusic || !currentCardId);
+  const needsGuess = (mode === 'pro' || mode === 'expert') && songNameResult?.playerId !== myId;
+  const seconds = phase === 'challenge' ? countdown : turnCountdown;
+  const duration = phase === 'challenge' ? CHALLENGE_WINDOW_MS : TURN_TIME_MS;
+
   const handlePlaceCard = () => {
     if (selectedPosition === null) return;
     socket.emit('place-card', { position: selectedPosition });
     setSelectedPosition(null);
-  };
-
-  const handleSkip = () => {
-    socket.emit('skip-song');
-    setGuessTitle('');
-    setGuessArtist('');
-    setGuessYear('');
-    useGameStore.setState({ songNameResult: null });
   };
 
   const handleChallenge = () => {
@@ -149,43 +141,28 @@ export function Game() {
       title: guessTitle.trim(),
       artist: guessArtist.trim() || '',
     };
-    if (mode === 'expert' && guessYear.trim()) {
-      guess.year = parseInt(guessYear.trim(), 10);
+    if (mode === 'expert') {
+      if (!validYear(guessYear)) return;
+      guess.year = Number(guessYear);
     }
     socket.emit('name-song', guess);
   };
 
-  const handleBuyCard = () => {
-    socket.emit('buy-card');
-    setBuyCardToast(true);
-    setTimeout(() => setBuyCardToast(false), 2500);
-  };
-
-  const handleConfirmReveal = () => {
-    socket.emit('confirm-reveal');
-    setGuessTitle('');
-    setGuessArtist('');
-    setGuessYear('');
-    setSelectedPosition(null);
-    useGameStore.setState({ songNameResult: null });
-  };
-
-  const handleStopGame = () => {
-    socket.emit('restart-game');
-    setShowStopConfirm(false);
+  const handleDecision = () => {
+    if (decision === 'stop') socket.emit('restart-game');
+    if (decision === 'buy') socket.emit('buy-card');
+    if (decision === 'skip') socket.emit('skip-song');
+    setDecision(null);
   };
 
   const revealedSong = lastReveal?.song;
   const isRevealed = phase === 'reveal' && revealedSong;
 
   return (
-    <div className="flex flex-col h-screen text-white overflow-hidden">
-      {/* Stop game confirmation dialog */}
-      <StopConfirmDialog
-        open={showStopConfirm}
-        onCancel={() => setShowStopConfirm(false)}
-        onConfirm={handleStopGame}
-      />
+    <div className="play-room">
+      {decision && (decision === 'stop' || !locked) && (
+        <ConfirmDialog decision={decision} onCancel={() => setDecision(null)} onConfirm={handleDecision} />
+      )}
 
       {/* Buzz flash overlay — shown to the active player when someone buzzes */}
       <BuzzAlert />
@@ -199,7 +176,7 @@ export function Game() {
         VolumeIcon={VolumeIcon}
         onToggleMute={handleToggleMute}
         onShowHistory={() => setShowHistory(true)}
-        onStopGame={() => setShowStopConfirm(true)}
+        onStopGame={() => setDecision('stop')}
       />
 
       {(reconnecting || (hostRecovery && !isHost)) && (
@@ -231,20 +208,13 @@ export function Game() {
 
       {isHost && hasSpotify && phase === 'playing' && !reconnecting && <SpotifySound />}
 
-      {/* Turn timer bar — gradient stripe under top chrome */}
-      {phase === 'playing' && turnCountdown !== null && turnCountdown > 0 && (() => {
-        const total = 60;
-        const pct = Math.min(100, Math.max(0, (turnCountdown / total) * 100));
-        const tint = turnCountdown <= 5 ? '#f87171' : turnCountdown <= 10 ? 'var(--color-neon-amber)' : 'var(--color-neon-cyan)';
-        return (
-          <div className="relative h-[3px] bg-white/5 overflow-hidden">
-            <div
-              className="absolute inset-y-0 left-0 transition-all duration-1000 ease-linear"
-              style={{ width: `${pct}%`, background: `linear-gradient(90deg, ${tint}, ${tint})` }}
-            />
-          </div>
-        );
-      })()}
+      {seconds !== null && !locked && (
+        <div className={`clock-row ${seconds <= 5 ? 'urgent' : phase === 'challenge' || seconds <= 10 ? 'warning' : ''}`}>
+          <Clock size={16} />
+          <span role="timer">{phase === 'challenge' ? 'Challenge' : 'Turn'} · {seconds}s</span>
+          <div><i style={{ width: `${Math.min(100, (seconds * 1000 / duration) * 100)}%` }} /></div>
+        </div>
+      )}
 
       {/* Spotify error banner */}
       {spotifyError && (
@@ -268,7 +238,7 @@ export function Game() {
       <DisconnectBanners countdowns={disconnectCountdowns} />
 
       {/* Center Area */}
-      <div className="flex-1 flex flex-col items-center justify-center px-4 py-2 relative overflow-y-auto">
+      <div className="track-stage">
         <AnimatePresence mode="wait">
           {isRevealed ? (
             <RevealOverlay key="reveal" reveal={lastReveal!} />
@@ -277,6 +247,7 @@ export function Game() {
               key="hidden"
               phase={phase}
               mode={mode}
+              waiting={waitingForMusic}
               isCoop={isCoop}
               isMyTurn={isMyTurn}
               isPlayingMusic={isPlayingMusic}
@@ -285,18 +256,6 @@ export function Game() {
             />
           )}
         </AnimatePresence>
-
-        {/* Challenge countdown timer — shown below the card */}
-        {phase === 'challenge' && countdown !== null && countdown > 0 && (
-          <motion.div
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            className={`timer-pill mt-5 ${countdown <= 3 ? 'timer-red' : 'timer-amber'}`}
-          >
-            <Clock className="w-4 h-4" />
-            <span>{countdown}s to challenge</span>
-          </motion.div>
-        )}
 
         {/* Song named notification — visible to all players */}
         {songNameResult && songNameResult.playerId !== myId && songNameResult.correct && phase === 'playing' && (
@@ -311,10 +270,11 @@ export function Game() {
         )}
 
         {/* Reveal: challenge result feedback + continue button */}
-        <RevealActions onContinue={handleConfirmReveal} />
+        <RevealActions onContinue={() => socket.emit('confirm-reveal')} />
 
         {/* Song naming inputs + guess result */}
-        <NamingForm
+        {!locked && <NamingForm
+          key={currentCardId}
           guessTitle={guessTitle}
           guessArtist={guessArtist}
           guessYear={guessYear}
@@ -322,19 +282,11 @@ export function Game() {
           onArtistChange={setGuessArtist}
           onYearChange={setGuessYear}
           onSubmit={handleNameSong}
-        />
-
-        {/* Challenge actions / status for the challenge phase */}
-        <ChallengeBar
-          challengePosition={challengePosition}
-          noChallengeClicked={noChallengeClicked}
-          onChallenge={handleChallenge}
-          onNoChallenge={() => setNoChallengeClicked(true)}
-        />
+        />}
+        {!locked && !isMyTurn && phase === 'playing' && <WaitingState key={currentCardId} />}
       </div>
 
-      {/* Bottom: Timeline + Actions */}
-      <div className="bg-black/60 border-t border-white/10 px-4 pt-3 pb-4">
+      <div className="play-dock">
         <TimelineStrip
           viewingOwnTimeline={viewingOwnTimeline}
           onToggleView={() => setViewingOwnTimeline((v) => !v)}
@@ -342,62 +294,27 @@ export function Game() {
           onSelectPosition={setSelectedPosition}
           challengePosition={challengePosition}
           onSelectChallengePosition={setChallengePosition}
-          noChallengeClicked={noChallengeClicked}
+          locked={locked}
         />
-
-        {/* Action buttons */}
-        {isMyTurn && phase === 'playing' && (
-          <>
-            <AnimatePresence>
-              {buyCardToast && (
-                <motion.div
-                  key="buy-toast"
-                  initial={{ opacity: 0, y: 6 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -6 }}
-                  className="mb-2 flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-neon-amber/20 border border-neon-amber/40 text-neon-amber text-sm font-bold"
-                >
-                  <ShoppingCart className="w-4 h-4" />
-                  Card added to your timeline! (-{BUY_CARD_COST} tokens)
-                </motion.div>
-              )}
-            </AnimatePresence>
-            <div className="flex gap-3 mt-2">
-              <button
-                onClick={handleSkip}
-                disabled={me.tokens < SKIP_COST}
-                className="btn btn-ghost flex-1 text-xs"
-              >
-                <SkipForward className="w-4 h-4" />
-                Skip · {SKIP_COST}★
-              </button>
-              <button
-                onClick={handlePlaceCard}
-                disabled={selectedPosition === null}
-                className="btn btn-primary flex-[2]"
-              >
-                PLACE CARD
-              </button>
-              <button
-                onClick={handleBuyCard}
-                disabled={me.tokens < BUY_CARD_COST}
-                className="btn btn-ghost flex-1 text-xs"
-              >
-                <ShoppingCart className="w-4 h-4" />
-                Buy · {BUY_CARD_COST}★
-              </button>
-            </div>
-          </>
+        {!locked && phase === 'challenge' && (
+          <ChallengeBar challengePosition={challengePosition} onChallenge={handleChallenge}
+            onReady={() => currentCardId && socket.emit('ready-for-reveal', { songId: currentCardId })} />
+        )}
+        {isMyTurn && phase === 'playing' && !locked && (
+          <div className="play-actions">
+            <button onClick={() => setDecision('skip')} disabled={me.tokens < SKIP_COST} className="btn btn-ghost">
+              <SkipForward size={15} /> Skip · {SKIP_COST}★
+            </button>
+            <button onClick={handlePlaceCard} disabled={selectedPosition === null || needsGuess} className="btn btn-primary">
+              {needsGuess ? 'Guess first' : 'PLACE CARD'}
+            </button>
+            <button onClick={() => setDecision('buy')} disabled={me.tokens < BUY_CARD_COST || deckSize <= 0}
+              className="btn btn-ghost">
+              <ShoppingCart size={15} /> Buy · {BUY_CARD_COST}★
+            </button>
+          </div>
         )}
       </div>
-
-      {/* Compact waiting state below timeline when not your turn */}
-      {!isMyTurn && phase === 'playing' && (
-        <div className="px-4 pb-3">
-          <WaitingState />
-        </div>
-      )}
-
       <SongHistory isOpen={showHistory} onClose={() => setShowHistory(false)} />
     </div>
   );

@@ -1,5 +1,5 @@
 import { useState, useCallback, useEffect } from 'react';
-import { Users, Crown, Settings, LogOut, Play, Music, ListMusic, Link, Share2, Check, Globe, CheckCircle, XCircle, ArrowDownToLine } from 'lucide-react';
+import { Users, Crown, Settings, LogOut, Play, Music, ListMusic, Link, Share2, ChevronDown, Globe, CheckCircle, XCircle, ArrowDownToLine } from 'lucide-react';
 import { motion } from 'motion/react';
 import { getSocket, clearSession, getSessionPlaybackIntent } from '../services/socket';
 import { useGameStore } from '../store';
@@ -84,7 +84,7 @@ export function Lobby() {
 
   const [playlistInput, setPlaylistInput] = useState(settings.playlistUrl || '');
   const [playlistImported, setPlaylistImported] = useState(!!settings.playlistUrl);
-  const [copied, setCopied] = useState(false);
+  const [shareMessage, setShareMessage] = useState('');
   const [starting, setStarting] = useState(false);
 
   // Reset starting state when an error arrives from the server
@@ -108,24 +108,20 @@ export function Lobby() {
 
   const handleCopyInviteLink = async () => {
     const link = `${window.location.origin}/join/${roomCode}`;
-    try {
-      // Use native share sheet on mobile — opens as overlay, no app switch needed
-      if (navigator.share) {
-        await navigator.share({ title: 'Join my Tunes game!', text: `Room code: ${roomCode}`, url: link });
-        setCopied(true);
-        setTimeout(() => setCopied(false), 2000);
-      } else {
-        await navigator.clipboard.writeText(link);
-        setCopied(true);
-        setTimeout(() => setCopied(false), 2000);
-      }
-    } catch {
-      // User cancelled share or clipboard failed — try clipboard as fallback
+    setShareMessage('');
+    if (navigator.share) {
       try {
-        await navigator.clipboard.writeText(link);
-        setCopied(true);
-        setTimeout(() => setCopied(false), 2000);
-      } catch { /* nothing */ }
+        await navigator.share({ title: 'Join my Tunes game!', text: `Room code ${roomCode}`, url: link });
+        return;
+      } catch (error) {
+        if (error instanceof Error && error.name === 'AbortError') return;
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(link);
+      setShareMessage('Invite link copied');
+    } catch {
+      setShareMessage(`Share this link · ${link}`);
     }
   };
 
@@ -232,63 +228,48 @@ export function Lobby() {
 
   const modes: { value: GameMode; label: string; desc: string }[] = [
     { value: 'original', label: 'Original', desc: 'Place correctly to keep the card' },
-    { value: 'pro', label: 'Pro', desc: 'Must also name the song' },
-    { value: 'expert', label: 'Expert', desc: 'Name song + guess exact year' },
+    { value: 'pro', label: 'Pro', desc: 'Place it and name the title and artist' },
+    { value: 'expert', label: 'Expert', desc: 'Place it and guess title, artist and year' },
     { value: 'coop', label: 'Co-op', desc: 'Shared timeline, work together' },
   ];
 
-  const songPackLabel = settings.songPack === 'standard'
-    ? 'Standard Mix'
-    : settings.songPack === 'decades'
-      ? `Decades: ${(settings.decades || []).sort().map(d => `${d}s`).join(', ') || 'None'}`
-      : settings.songPack === 'genre'
-        ? `Genre: ${(settings.genres || []).join(', ') || 'None'}`
-        : settings.songPack === 'genre-decade'
-          ? `Genre+Decade`
-          : 'Spotify Playlist';
-
+  const mode = modes.find(m => m.value === settings.mode)!;
+  const decades = [...(settings.decades ?? [])].sort().map(d => `${d}s`).join(', ');
+  const genres = AVAILABLE_GENRES.filter(g => settings.genres?.includes(g.value)).map(g => g.label).join(', ');
+  const regions = AVAILABLE_REGIONS.filter(r => settings.regions?.includes(r.value)).map(r => r.label).join(', ');
+  const songs = {
+    standard: 'Standard mix',
+    decades: decades || 'Choose decades',
+    genre: genres || 'Choose genres',
+    'genre-decade': [genres || 'Choose genres', decades || 'Choose decades'].join(' · '),
+    playlist: 'Spotify playlist',
+  };
+  const songPackLabel = [songs[settings.songPack], settings.songPack !== 'playlist' && regions].filter(Boolean).join(' · ');
   const needsGenreSelection = hasSpotify && (settings.songPack === 'genre' || settings.songPack === 'genre-decade');
   const needsDecadeSelection = hasSpotify && (settings.songPack === 'decades' || settings.songPack === 'genre-decade');
+  const startHint = testingSound ? 'Finish the sound test to start.'
+    : hasSpotify && !output && muted ? 'Unmute Tunes to start.'
+    : waitingForSpotify ? 'Waiting for your Spotify player…'
+    : playerList.length < MIN_PLAYERS ? 'Share the room code with a friend to start.'
+    : needsDecadeSelection && !settings.decades?.length ? 'Choose at least one decade in Music.'
+    : needsGenreSelection && !settings.genres?.length ? 'Choose at least one genre in Music.'
+    : hasSpotify && settings.songPack === 'playlist' && (!settings.playlistUrl || !playlistImported)
+      ? 'Import a Spotify playlist in Music.' : '';
 
   return (
-    <div className="flex flex-col min-h-screen p-6 text-white">
-      <div className="flex justify-between items-center mb-8">
-        <button
-          onClick={handleLeave}
-          className="btn-icon"
-          aria-label="Leave"
-        >
-          <LogOut className="w-5 h-5" />
-        </button>
-        <div className="text-center">
-          <p className="text-[10px] text-neon-cyan uppercase tracking-[0.3em] font-bold mb-1">
-            ROOM CODE
-          </p>
-          <h2 className="font-display text-5xl tracking-widest text-neon-pink text-glow-pink leading-none">
-            {roomCode}
-          </h2>
-          <button
-            onClick={handleCopyInviteLink}
-            className="mt-2 inline-flex items-center gap-1.5 text-xs text-white/65 hover:text-white transition-colors px-3 py-1.5 rounded-full bg-white/5 hover:bg-white/10"
-          >
-            {copied ? (
-              <>
-                <Check className="w-3.5 h-3.5 text-neon-pink" />
-                <span className="text-neon-pink">Copied!</span>
-              </>
-            ) : (
-              <>
-                <Share2 className="w-3.5 h-3.5" />
-                Copy Invite Link
-              </>
-            )}
-          </button>
+    <main className="green-room">
+      <header className="room-ticket">
+        <button onClick={handleLeave} aria-label="Leave" className="btn-icon"><LogOut size={19} /></button>
+        <div>
+          <p>Room code</p>
+          <h2>{roomCode}</h2>
         </div>
-        <div className="w-9" />
-      </div>
+        <button onClick={handleCopyInviteLink} className="btn btn-ghost"><Share2 size={16} />Invite</button>
+      </header>
+      {shareMessage && <p role="status" className="text-sm text-neon-cyan text-center select-text break-all">{shareMessage}</p>}
 
       {isHost && hasSpotify && (
-        <div role="status" className="panel p-3 text-center text-sm max-w-lg mx-auto w-full mb-5">
+        <div role="status" className="panel p-3 text-center text-sm room-audio">
           <p className={spotifyError ? 'text-red-300' : 'text-neon-cyan'}>
             {spotifyError || (waitingForSpotify ? 'Connecting to Spotify on this device…'
               : output ? 'Using Spotify on ' + output.name : 'Spotify ready on this device')}
@@ -298,7 +279,7 @@ export function Lobby() {
         </div>
       )}
 
-      {error && (
+      {error && !isHost && (
         <motion.p
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
@@ -308,10 +289,10 @@ export function Lobby() {
         </motion.p>
       )}
 
-      <div className="flex-1 space-y-6 max-w-lg mx-auto w-full overflow-y-auto">
+      <div className="room-content">
         {/* Player list */}
-        <div className="panel p-5">
-          <div className="flex items-center justify-between mb-4">
+        <div className="panel roster">
+          <div className="flex items-center justify-between mb-2">
             <h3 className="text-[10px] uppercase tracking-[0.3em] font-bold text-white/50 flex items-center gap-2">
               <Users className="w-4 h-4 text-neon-pink" />
               PLAYERS · {playerList.length}/12
@@ -324,13 +305,13 @@ export function Lobby() {
                 key={player.id}
                 initial={{ opacity: 0, x: -20 }}
                 animate={{ opacity: 1, x: 0 }}
-                className="flex items-center justify-between bg-black/25 p-3 rounded-xl border border-white/[0.04]"
+                className="flex items-center justify-between roster-row"
               >
                 <div className="flex items-center gap-3">
                   <div className="avatar">
                     {player.name.charAt(0).toUpperCase()}
                   </div>
-                  <span className="font-medium text-base">{player.name}</span>
+                  <span className="font-medium text-base break-all">{player.name}</span>
                   {player.id === myId && (
                     <span className="chip chip-mode-cyan text-[9px]">YOU</span>
                   )}
@@ -340,20 +321,19 @@ export function Lobby() {
                     </span>
                   )}
                 </div>
-                {player.isHost && <Crown className="w-5 h-5 text-neon-amber" />}
+                {player.isHost && <Crown aria-label="Host" className="shrink-0 w-5 h-5 text-neon-amber" />}
               </motion.div>
             ))}
           </div>
         </div>
 
-        {/* Settings */}
-        {isHost ? (
-          <div className="panel p-5 space-y-6">
-            <h3 className="text-[10px] uppercase tracking-[0.3em] font-bold text-white/50 flex items-center gap-2">
-              <Settings className="w-5 h-5 text-white/55" />
-              Game Settings
-            </h3>
-
+        {isHost && (
+          <details className="panel setup">
+            <summary>
+              <Settings size={20} />
+              <span><strong>Game settings</strong>{mode.label} · {settings.cardsToWin} cards to win</span>
+              <ChevronDown size={18} />
+            </summary>
             <div className="space-y-4">
               <div>
                 <label className="text-xs text-white/60 font-bold uppercase tracking-wider mb-2 block">
@@ -363,6 +343,7 @@ export function Lobby() {
                   {modes.map(({ value, label, desc }) => (
                     <button
                       key={value}
+                      aria-pressed={settings.mode === value}
                       onClick={() => handleUpdateMode(value)}
                       className={`py-3 px-3 rounded-xl text-left transition-all ${
                         settings.mode === value
@@ -371,8 +352,8 @@ export function Lobby() {
                       }`}
                     >
                       <span className="text-sm font-bold block">{label}</span>
-                      <span className={`text-[10px] block mt-0.5 ${
-                        settings.mode === value ? 'text-black/60' : 'text-white/40'
+                      <span className={`text-xs block mt-0.5 ${
+                        settings.mode === value ? 'text-black/85' : 'text-white/75'
                       }`}>{desc}</span>
                     </button>
                   ))}
@@ -390,6 +371,7 @@ export function Lobby() {
                 </div>
                 <input
                   type="range"
+                  aria-label="Cards to win"
                   min={MIN_CARDS_TO_WIN}
                   max={MAX_CARDS_TO_WIN}
                   value={settings.cardsToWin}
@@ -398,33 +380,20 @@ export function Lobby() {
                 />
               </div>
             </div>
-          </div>
-        ) : (
-          <div className="panel p-5">
-            <div className="text-center space-y-2 text-white/55 mb-4">
-              <p className="text-sm">
-                Mode: <span className="text-white font-medium">{modes.find(m => m.value === settings.mode)?.label ?? settings.mode}</span>
-                {' · '}
-                Cards to win: <span className="text-white font-medium">{settings.cardsToWin}</span>
-              </p>
-              <p className="text-xs text-white/40">
-                {modes.find(m => m.value === settings.mode)?.desc}
-              </p>
-            </div>
-          </div>
+          </details>
         )}
 
-        {/* Song Packs — host only */}
-        {isHost && hasSpotify ? (
-          <div className="panel p-5 space-y-5">
-            <h3 className="text-[10px] uppercase tracking-[0.3em] font-bold text-white/50 flex items-center gap-2">
-              <Music className="w-5 h-5 text-neon-pink" />
-              Song Source
-            </h3>
-
+        {isHost && hasSpotify && (
+          <details className="panel setup">
+            <summary>
+              <Music size={20} />
+              <span><strong>Music</strong>{songPackLabel}</span>
+              <ChevronDown size={18} />
+            </summary>
             {/* Pack type selector */}
             <div className="grid grid-cols-3 gap-2">
               <button
+                aria-pressed={settings.songPack === 'standard'}
                 onClick={() => handleSetSongPack('standard')}
                 className={`py-3 px-2 rounded-xl text-center transition-all ${
                   settings.songPack === 'standard'
@@ -436,6 +405,7 @@ export function Lobby() {
                 <span className="text-xs font-bold block">Standard</span>
               </button>
               <button
+                aria-pressed={settings.songPack === 'decades'}
                 onClick={() => handleSetSongPack('decades')}
                 className={`py-3 px-2 rounded-xl text-center transition-all ${
                   settings.songPack === 'decades'
@@ -447,6 +417,7 @@ export function Lobby() {
                 <span className="text-xs font-bold block">Decades</span>
               </button>
               <button
+                aria-pressed={settings.songPack === 'genre'}
                 onClick={() => handleSetSongPack('genre')}
                 className={`py-3 px-2 rounded-xl text-center transition-all ${
                   settings.songPack === 'genre'
@@ -460,6 +431,7 @@ export function Lobby() {
             </div>
             <div className="grid grid-cols-2 gap-2">
               <button
+                aria-pressed={settings.songPack === 'genre-decade'}
                 onClick={() => handleSetSongPack('genre-decade')}
                 className={`py-3 px-2 rounded-xl text-center transition-all ${
                   settings.songPack === 'genre-decade'
@@ -470,6 +442,7 @@ export function Lobby() {
                 <span className={`text-xs font-bold block ${settings.songPack === 'genre-decade' ? 'text-[#0a0318]' : 'text-white/70'}`}>Genre + Decade</span>
               </button>
               <button
+                aria-pressed={settings.songPack === 'playlist'}
                 onClick={() => handleSetSongPack('playlist')}
                 className={`py-3 px-2 rounded-xl text-center transition-all ${
                   settings.songPack === 'playlist'
@@ -498,6 +471,7 @@ export function Lobby() {
                     return (
                       <button
                         key={value}
+                        aria-pressed={selected}
                         onClick={() => handleToggleGenre(value)}
                         className={`px-4 py-2 rounded-full text-sm font-bold transition-all ${
                           selected
@@ -529,6 +503,7 @@ export function Lobby() {
                     return (
                       <button
                         key={value}
+                        aria-pressed={selected}
                         onClick={() => handleToggleDecade(value)}
                         className={`px-4 py-2 rounded-full text-sm font-bold transition-all ${
                           selected
@@ -648,17 +623,15 @@ export function Lobby() {
 
             {settings.songPack === 'standard' && (
               <p className="text-xs text-white/40">
-                {hasSpotify
-                  ? '600+ songs spanning 1930s-2020s, balanced across decades'
-                  : 'Curated no-login preview catalogue; connect Spotify for the full library'}
+                A mix of familiar songs across the decades.
               </p>
             )}
 
-            {/* Regional Packs — combine with any song pack */}
+            {settings.songPack !== 'playlist' && (
             <div className="space-y-2 pt-2 border-t border-white/10">
               <label className="text-xs text-white/55 font-bold uppercase tracking-wider flex items-center gap-1.5">
                 <Globe className="w-3.5 h-3.5" />
-                Regional Packs (optional, combines with selection above)
+                Regional packs (optional)
               </label>
               <div className="flex flex-wrap gap-2">
                 {AVAILABLE_REGIONS.map(({ value, label }) => {
@@ -666,6 +639,7 @@ export function Lobby() {
                   return (
                     <button
                       key={value}
+                      aria-pressed={selected}
                       onClick={() => handleToggleRegion(value)}
                       className={`px-4 py-2 rounded-full text-sm font-bold transition-all ${
                         selected
@@ -682,92 +656,28 @@ export function Lobby() {
                 Select regions to include songs from those regions. Leave empty to include all.
               </p>
             </div>
-          </div>
-        ) : isHost && !hasSpotify ? (
-          <div className="panel p-5 space-y-5">
-            <h3 className="text-[10px] uppercase tracking-[0.3em] font-bold text-white/50 flex items-center gap-2">
-              <Music className="w-5 h-5 text-neon-pink" />
-              Song Source
-            </h3>
-
-            <p className="text-xs text-neon-amber bg-neon-amber/10 border border-neon-amber/30 rounded-xl px-3 py-2">
-              Preview mode: 30-second clips from the built-in song library
-            </p>
-
-            {/* The baked preview catalogue only guarantees the standard mix. */}
-            <div className="grid grid-cols-1 gap-2">
-              <button
-                onClick={() => handleSetSongPack('standard')}
-                className="py-3 px-2 rounded-xl text-center transition-all bg-neon-pink text-[#0a0318] glow-pink"
-              >
-                <ListMusic className="w-5 h-5 mx-auto mb-1 text-[#0a0318]" />
-                <span className="text-xs font-bold block">Standard Preview Mix</span>
-              </button>
-            </div>
-            <p className="text-xs text-white/40">
-              Curated no-login preview catalogue. Connect Spotify to unlock decade, genre, regional, and playlist filters.
-            </p>
-          </div>
-        ) : isHost ? null : (
-          /* Non-host: show what the host picked */
-          settings.songPack !== 'standard' && (
-            <div className="panel p-4">
-              <p className="text-sm text-white/55 text-center">
-                <Music className="w-4 h-4 inline-block mr-1 -mt-0.5" />
-                {songPackLabel}
-              </p>
-            </div>
-          )
+            )}
+          </details>
         )}
-
-        {/* Non-host waiting message */}
+        {isHost && !hasSpotify && <p className="text-center text-sm text-white/75">Standard mix · 30-second previews</p>}
         {!isHost && (
-          <div className="panel p-5">
-            <div className="flex flex-col items-center justify-center py-6 text-white/55">
-              <div className="animate-pulse flex space-x-2 mb-4">
-                <div className="w-3 h-3 bg-neon-pink rounded-full" />
-                <div className="w-3 h-3 bg-neon-pink rounded-full" style={{ animationDelay: '200ms' }} />
-                <div className="w-3 h-3 bg-neon-pink rounded-full" style={{ animationDelay: '400ms' }} />
-              </div>
-              <p className="font-medium">Waiting for host to start...</p>
-            </div>
+          <div className="guest-guide panel">
+            <h3>{mode.label} · {settings.cardsToWin} cards to win</h3>
+            <p>{mode.desc}. {songPackLabel}.</p>
+            <p>Listen on the host’s speaker. On your turn, tap a + to place the song in year order.</p>
+            <strong role="status">Waiting for {players[hostId]?.name ?? 'the host'} to start…</strong>
           </div>
         )}
       </div>
-
       {isHost && (
-        <div className="mt-6 max-w-lg mx-auto w-full space-y-3">
-          {error && (
-            <p className="text-red-400 text-sm text-center bg-red-500/10 border border-red-500/20 rounded-xl px-4 py-2">
-              {error}
-            </p>
-          )}
-
-
-          <button
-            onClick={handleStart}
-            disabled={
-              starting
-              || testingSound
-              || (hasSpotify && !output && muted)
-              || waitingForSpotify
-              || playerList.length < MIN_PLAYERS
-              || (needsDecadeSelection && (!settings.decades || settings.decades.length === 0))
-              || (needsGenreSelection && (!settings.genres || settings.genres.length === 0))
-              || (hasSpotify && settings.songPack === 'playlist' && !settings.playlistUrl)
-            }
-            className="btn btn-primary btn-lg w-full"
-          >
-            <Play className="w-6 h-6 fill-current" />
-            {starting ? 'STARTING…' : 'START GAME'}
+        <div className="start-bar">
+          {error && <p role="alert" className="text-red-200">{error}</p>}
+          {startHint && <p role="status">{startHint}</p>}
+          <button onClick={handleStart} disabled={starting || !!startHint} className="btn btn-primary btn-lg w-full">
+            <Play className="w-5 h-5 fill-current" />{starting ? 'STARTING…' : 'START GAME'}
           </button>
-          {playerList.length < MIN_PLAYERS && (
-            <p className="text-white/40 text-xs text-center">
-              Need at least {MIN_PLAYERS} players to start
-            </p>
-          )}
         </div>
       )}
-    </div>
+    </main>
   );
 }

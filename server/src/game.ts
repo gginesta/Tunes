@@ -386,6 +386,8 @@ export class GameEngine {
     this.room.gameState.pendingPlacement = null;
     delete this.room.gameState.lastReveal;
     this.room.gameState.challengers = [];
+    this.room.gameState.readyForReveal = [];
+    delete this.room.gameState.activeGuess;
     this.room.gameState.deckSize = this.deck.length;
     this.songNamed.clear();
     this.songNameCorrect.clear();
@@ -409,6 +411,7 @@ export class GameEngine {
     this.io.to(this.room.code).emit('new-turn', {
       turnPlayerId,
       songCard: { id: song.id },
+      deckSize: this.deck.length,
     });
 
     // The host opts in so older clients and preview rooms keep their timers.
@@ -495,10 +498,32 @@ export class GameEngine {
     });
   }
 
+  readyForReveal(playerId: string, songId: string) {
+    const gs = this.room.gameState;
+    if (this.isCoop || this.hostPause || gs.phase !== 'challenge' || gs.currentSong?.id !== songId) return;
+    if (!this.room.players[playerId]?.connected || gs.challengers.includes(playerId)) return;
+    const ready = gs.readyForReveal ??= [];
+    if (ready.includes(playerId)) return;
+    ready.push(playerId);
+    this.io.to(this.room.code).emit('reveal-readiness', { playerIds: [...ready] });
+    this.checkRevealReadiness();
+  }
+
+  // Everyone, including the player who can still name the song, must finish.
+  // Keep the original deadline for older clients and reconnecting players.
+  private checkRevealReadiness() {
+    const gs = this.room.gameState;
+    if (this.hostPause || !gs.currentTurnPlayerId || !gs.readyForReveal?.includes(gs.currentTurnPlayerId)) return;
+    if (Object.keys(this.room.players).every(id =>
+      gs.readyForReveal?.includes(id) || gs.challengers.includes(id))) {
+      this.resolveRound();
+    }
+  }
+
   challenge(challengerId: string, position: number): { error?: string } {
     const gs = this.room.gameState;
     if (gs.phase !== 'challenge') return {};
-    if (challengerId === gs.currentTurnPlayerId) return {};
+    if (challengerId === gs.currentTurnPlayerId || gs.readyForReveal?.includes(challengerId)) return {};
     // No challenges in co-op mode
     if (this.isCoop) return {};
 
@@ -535,11 +560,13 @@ export class GameEngine {
       playerId: challengerId,
       tokens: player.tokens,
     });
+    this.checkRevealReadiness();
     return {};
   }
 
   nameSong(playerId: string, guess: SongGuess) {
     const gs = this.room.gameState;
+    if ((gs.phase !== 'playing' && gs.phase !== 'challenge') || gs.readyForReveal?.includes(playerId)) return;
     if (!gs.currentSong) return;
     if (this.songNamed.has(playerId)) return;
 
@@ -570,6 +597,9 @@ export class GameEngine {
     });
 
     this.songNameCorrect.set(playerId, correct);
+    if (gs.currentTurnPlayerId === playerId) {
+      gs.activeGuess = { playerId, correct, titleMatch, artistMatch };
+    }
 
     // Track year guess for Expert mode (only for active player)
     if (this.mode === 'expert' && playerId === gs.currentTurnPlayerId && guess.year != null) {
@@ -628,6 +658,7 @@ export class GameEngine {
 
     player.tokens -= BUY_CARD_COST;
     gs.deckSize = this.deck.length;
+    this.io.to(this.room.code).emit('card-bought', { playerId, deckSize: gs.deckSize });
 
     if (this.isCoop) {
       // In co-op, bought cards go to shared timeline

@@ -554,7 +554,12 @@ try {
   // through the usual automatic playback path, with no second recovery tap.
   const activeSeat = firstTurn.turnPlayerId === hostId ? restoredHost : guest;
   guestMark = guestSocket.mark();
+  const turnsBeforeCancel = guestSocket.count('new-turn');
   await activeSeat.getByRole('button', { name: /^Skip ·/ }).click();
+  await activeSeat.getByRole('button', { name: 'Cancel', exact: true }).click();
+  assert.equal(guestSocket.count('new-turn'), turnsBeforeCancel, 'Cancelling must preserve the turn');
+  await activeSeat.getByRole('button', { name: /^Skip ·/ }).click();
+  await activeSeat.getByRole('button', { name: 'Skip song', exact: true }).click();
   const nextTurn = await guestSocket.wait('new-turn', packet => packet.songCard.id !== firstTurn.songCard.id, guestMark);
   assert.notEqual(nextTurn.turnPlayerId, firstTurn.turnPlayerId);
   const nextTrack = await guestSocket.wait('play-song', packet => packet.spotifyTrackId !== spotifyTrackId, guestMark);
@@ -574,6 +579,25 @@ try {
   await restoredHost.getByRole('button', { name: 'Pause', exact: true }).click();
   await delay(300);
   assert.equal(calls.remote.is_playing, true, 'Do not pause an unrelated remote track');
+  assert.deepEqual(calls.errors, []);
+
+  // The other seat can inspect their own timeline while waiting. On placement
+  // everyone must switch to the active timeline and the host alone advances.
+  const placer = nextTurn.turnPlayerId === hostId ? restoredHost : guest;
+  const listener = placer === guest ? restoredHost : guest;
+  await listener.getByRole('button', { name: 'Show mine' }).click();
+  const place = placer.getByRole('button', { name: 'PLACE CARD' });
+  assert.equal(await place.isEnabled(), false);
+  const gap = placer.getByRole('button', { name: /^Before \d{4}$/ }).first();
+  await gap.click();
+  assert.equal(await gap.getAttribute('aria-pressed'), 'true');
+  await place.click();
+  await listener.getByRole('button', { name: /^After \d{4}$/ }).waitFor();
+  await listener.getByRole('button', { name: 'Looks good' }).click();
+  await placer.getByRole('button', { name: 'Ready to reveal' }).click();
+  await restoredHost.getByRole('button', { name: 'Continue' }).waitFor({ timeout: 7000 });
+  await guest.getByText(/Waiting for Phone Host to continue/).waitFor();
+  assert.equal(await guest.getByRole('button', { name: 'Continue' }).count(), 0);
   assert.deepEqual(calls.errors, []);
 
   const health = await fetch(backend + '/health').then(response => response.json());

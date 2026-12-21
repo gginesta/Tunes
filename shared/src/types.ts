@@ -49,6 +49,8 @@ export interface GameState {
   currentSong: SongCard | null;
   pendingPlacement: number | null;
   challengers: string[];
+  readyForReveal?: string[];
+  activeGuess?: { playerId: string; correct: boolean; titleMatch: boolean; artistMatch: boolean };
   turnOrder: string[];
   turnIndex: number;
   deckSize: number;

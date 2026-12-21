@@ -76,8 +76,8 @@ const MEDAL_STYLES: Record<number, { bg: string; border: string; badge: string; 
 const DEFAULT_STYLE = {
   bg: 'bg-white/[0.03]',
   border: 'border-white/[0.06]',
-  badge: 'bg-white/10 text-white/40',
-  text: 'text-white/40',
+  badge: 'bg-white/10 text-white/70',
+  text: 'text-white/70',
 };
 
 export function Results() {
@@ -91,6 +91,7 @@ export function Results() {
   const gameStats = useGameStore((s) => s.gameStats);
   const triviaScore = useGameStore((s) => s.triviaScore);
 
+  const lastSong = useGameStore(s => s.songHistory.at(-1)?.song);
   const [showHistory, setShowHistory] = useState(false);
 
   const isCoop = settings.mode === 'coop';
@@ -116,20 +117,20 @@ export function Results() {
   if (!winner) return null;
 
   return (
-    <div className="flex flex-col min-h-screen p-6 text-white overflow-y-auto">
+    <div className="finish flex flex-col min-h-screen p-4 text-white">
       <Confetti />
       {/* Winner hero */}
       <motion.div
         initial={{ scale: 0.8, opacity: 0 }}
         animate={{ scale: 1, opacity: 1 }}
         transition={{ type: 'spring', stiffness: 200, damping: 20 }}
-        className="panel-raised flex flex-col items-center mt-6 mb-8 p-8 max-w-md mx-auto w-full"
+        className="panel-raised flex flex-col items-center mt-2 mb-5 p-5 max-w-md mx-auto w-full"
       >
         <div className="relative mb-3 text-6xl" aria-hidden>
           {isCoop ? '🎧' : '🏆'}
         </div>
-        <h1 className={`font-display text-4xl text-center mb-2 leading-none ${isCoop ? 'text-neon-cyan text-glow-cyan' : 'text-neon-amber text-glow-amber'}`}>
-          {isCoop ? 'TEAM WINS!' : `${winner.name.toUpperCase()} WINS!`}
+        <h1 className={`font-display text-3xl text-center text-balance mb-2 leading-none ${isCoop ? 'text-neon-cyan text-glow-cyan' : 'text-neon-amber text-glow-amber'}`}>
+          {isCoop ? (sharedTimeline.length >= settings.cardsToWin ? 'TEAM WINS!' : 'DECK FINISHED') : `${winner.name.toUpperCase()} WINS!`}
         </h1>
         <p className={`font-display text-6xl tabular-nums leading-none ${isCoop ? 'text-neon-cyan' : 'text-neon-pink text-glow-pink'}`}>
           {isCoop ? sharedTimeline.length : winner.timeline.length}
@@ -137,11 +138,17 @@ export function Results() {
         <p className="text-white/55 text-sm mt-1 uppercase tracking-[0.25em] font-bold">
           {isCoop ? 'Cards Collected Together' : 'Cards Collected'}
         </p>
+        {lastSong && (
+          <div className="mt-4 text-center text-sm text-white/80">
+            <p className="text-neon-cyan font-bold">Last song · {lastSong.year}</p>
+            <p>{lastSong.title} · {lastSong.artist}</p>
+          </div>
+        )}
       </motion.div>
 
       {/* Rankings */}
       <div className="flex-1 w-full max-w-md mx-auto space-y-3">
-        <h3 className="text-xs font-bold text-white/40 uppercase tracking-widest mb-3">
+        <h3 className="text-xs font-bold text-white/70 uppercase tracking-widest mb-3">
           {isCoop ? 'Team Result' : 'Final Rankings'}
         </h3>
 
@@ -156,7 +163,7 @@ export function Results() {
               <span className="text-base font-bold text-neon-pink">Team Score</span>
               <div className="flex items-baseline gap-1.5">
                 <span className="font-black text-2xl">{sharedTimeline.length}</span>
-                <span className="text-xs text-white/40 uppercase">Cards</span>
+                <span className="text-xs text-white/70 uppercase">Cards</span>
               </div>
             </div>
             <div className="space-y-2">
@@ -206,16 +213,16 @@ export function Results() {
                     </span>
                   </div>
                   <div>
-                    <span className="font-bold text-base block">{player.name}</span>
+                    <span className="font-bold text-base block break-all">{player.name}</span>
                     {player.id === myId && (
-                      <span className="text-[10px] text-white/40 font-medium">You</span>
+                      <span className="text-[10px] text-white/70 font-medium">You</span>
                     )}
                   </div>
                 </div>
                 <div className="flex flex-col items-end">
                   <div className="flex items-baseline gap-1">
                     <span className="font-black text-xl tabular-nums">{player.timeline.length}</span>
-                    <span className="text-[10px] text-white/40 uppercase font-bold">Cards</span>
+                    <span className="text-[10px] text-white/70 uppercase font-bold">Cards</span>
                   </div>
                   <div className="flex items-center gap-1 text-xs text-[#FFD700]/70 font-bold">
                     <Coins className="w-3 h-3" />
@@ -245,13 +252,13 @@ export function Results() {
               <div className="font-bold text-sm text-neon-violet">
                 {triviaScore.correct}/{triviaScore.total} correct
                 {triviaScore.total >= 3 && (
-                  <span className="text-white/40 ml-1">
+                  <span className="text-white/70 ml-1">
                     ({Math.round((triviaScore.correct / triviaScore.total) * 100)}%)
                   </span>
                 )}
               </div>
             </div>
-            <div className="text-[10px] text-white/40 font-bold whitespace-nowrap uppercase">
+            <div className="text-[10px] text-white/70 font-bold whitespace-nowrap uppercase">
               Worth nothing
             </div>
           </div>
@@ -259,7 +266,7 @@ export function Results() {
       )}
 
       {/* Action buttons */}
-      <div className="mt-8 w-full max-w-md mx-auto space-y-3 pb-4">
+      <div className="rematch w-full max-w-md mx-auto">
         {isHost ? (
           <button
             onClick={handlePlayAgain}
@@ -269,7 +276,7 @@ export function Results() {
             PLAY AGAIN
           </button>
         ) : (
-          <div className="btn btn-ghost w-full pointer-events-none opacity-70 py-4">
+          <div role="status" className="flex items-center justify-center gap-2 text-white/80">
             <RotateCcw className="w-5 h-5 animate-spin" style={{ animationDuration: '3s' }} />
             Waiting for host…
           </div>
@@ -456,7 +463,7 @@ function Awards({ gameStats, players }: { gameStats: GameStats; players: Record<
 
   return (
     <div className="w-full max-w-md mx-auto mt-8">
-      <h3 className="text-xs font-bold text-white/40 uppercase tracking-widest mb-3">
+      <h3 className="text-xs font-bold text-white/70 uppercase tracking-widest mb-3">
         Awards
       </h3>
       <div className="space-y-2.5">

@@ -197,8 +197,9 @@ export function useSocket() {
       }
     });
 
-    socket.on('new-turn', ({ turnPlayerId, songCard }) => {
+    socket.on('new-turn', ({ turnPlayerId, songCard, deckSize }) => {
       const store = useGameStore.getState();
+      if (deckSize !== undefined) store.setDeckSize(deckSize);
       store.setCurrentTurnPlayerId(turnPlayerId);
       store.setCurrentSong(songCard);
       store.setCurrentTrackId(null);
@@ -209,7 +210,7 @@ export function useSocket() {
       cancelSpotifyPlaybackAttempt();
       pauseFallback();
       useGameStore.setState({
-        songNameResult: null, turnDeadline: null, challengers: [],
+        songNameResult: null, turnDeadline: null, challengers: [], readyForReveal: [],
         isPlaying: false, autoplayBlocked: false, spotifyError: null,
       });
       store.clearBuzzedPlayers();
@@ -256,6 +257,10 @@ export function useSocket() {
       useGameStore.getState().addChallenger(challengerId);
     });
 
+    socket.on('reveal-readiness', ({ playerIds }) => {
+      useGameStore.setState({ readyForReveal: playerIds });
+    });
+
     socket.on('reveal', (data) => {
       const store = useGameStore.getState();
       store.setLastReveal(data);
@@ -277,7 +282,14 @@ export function useSocket() {
     });
 
     socket.on('song-named', ({ playerId, correct, titleMatch, artistMatch }) => {
-      useGameStore.getState().setSongNameResult(playerId, correct, titleMatch, artistMatch);
+      const store = useGameStore.getState();
+      if (playerId === store.currentTurnPlayerId) store.setSongNameResult(playerId, correct, titleMatch, artistMatch);
+    });
+
+    socket.on('card-bought', ({ playerId, deckSize }) => {
+      const store = useGameStore.getState();
+      store.setDeckSize(deckSize);
+      if (playerId === store.myId) store.setNotice('Card added. Pick a gap on the updated timeline.');
     });
 
     socket.on('game-stats', (data) => {

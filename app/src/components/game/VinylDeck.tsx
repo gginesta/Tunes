@@ -1,10 +1,11 @@
-import { Star, Play, Pause } from 'lucide-react';
+import { Play, Pause } from 'lucide-react';
 import { motion } from 'motion/react';
 import type { GameMode, GamePhase } from '@tunes/shared';
 
 interface VinylDeckProps {
   phase: GamePhase;
   mode: GameMode;
+  waiting: boolean;
   isCoop: boolean;
   isMyTurn: boolean;
   isPlayingMusic: boolean;
@@ -16,6 +17,7 @@ interface VinylDeckProps {
 export function VinylDeck({
   phase,
   mode,
+  waiting,
   isCoop,
   isMyTurn,
   isPlayingMusic,
@@ -28,13 +30,10 @@ export function VinylDeck({
       initial={{ scale: 0.8, opacity: 0, y: 50 }}
       animate={{ scale: 1, opacity: 1, y: 0 }}
       exit={{ scale: 0.8, opacity: 0, y: -50 }}
-      className="flex flex-col items-center"
+      className={`deck ${phase === 'challenge' || (isMyTurn && (mode === 'expert' || mode === 'pro')) ? 'deck-small' : ''}`}
     >
-      <div className="text-[10px] tracking-[0.3em] text-white/40 mb-3 font-bold">
-        {phase === 'challenge' ? (isCoop ? 'REVEALING…' : 'CHALLENGE!') : isPlayingMusic || !isSpotifyHost ? 'NOW SPINNING · ???' : 'PAUSED · ???'}
-      </div>
-      <div className={`relative ${isCoop ? 'vinyl-cyan' : ''}`} style={{ width: 200, height: 200 }}>
-        <div aria-hidden="true" className={`vinyl ${!isPlayingMusic && phase === 'playing' ? 'vinyl-paused' : ''}`} />
+      <div aria-hidden={phase !== 'playing' || !isSpotifyHost} className={`disc relative ${isCoop ? 'vinyl-cyan' : ''}`}>
+        <div aria-hidden="true" className={`vinyl ${(isSpotifyHost ? !isPlayingMusic : waiting) && phase === 'playing' ? 'vinyl-paused' : ''}`} />
         <div className="vinyl-label">
           {isSpotifyHost && phase === 'playing' && !isPlayingMusic ? (
             <button
@@ -56,24 +55,20 @@ export function VinylDeck({
             <span className="font-chunky text-5xl leading-none">?</span>
           )}
         </div>
-        {(!isSpotifyHost || phase !== 'playing') && <div className="vinyl-hole" />}
         <div className="tonearm" />
         <span className="eq absolute top-2 left-2"><i /><i /><i /><i /><i /></span>
       </div>
 
-      <p className="text-white/50 font-medium mt-4 text-sm">
-        {phase === 'challenge'
-          ? (isCoop ? 'Checking placement…' : 'Waiting for challenges…')
-          : isPlayingMusic || !isSpotifyHost ? 'Listen and guess the year…' : 'Tap to play'}
-      </p>
-
-      {/* Mode requirement hint */}
-      {isMyTurn && phase === 'playing' && (mode === 'pro' || mode === 'expert') && (
-        <div className="mt-2 flex items-center gap-1 text-xs text-neon-amber">
-          <Star className="w-3 h-3" />
-          {mode === 'pro' ? 'Must name the song' : 'Must name song + exact year'}
-        </div>
-      )}
+      <div className="deck-copy">
+        <p>{phase === 'challenge' ? isCoop ? 'Checking placement' : 'Card placed' : waiting ? 'Sound check' :
+          isSpotifyHost && !isPlayingMusic ? 'Music paused' : 'Mystery track'}</p>
+        <strong>{phase === 'challenge'
+          ? isCoop ? 'Did you get it?' : isMyTurn ? 'Any challengers?' : 'Right spot?'
+          : waiting ? isSpotifyHost ? 'Start the music' : 'Waiting for music'
+          : isMyTurn ? 'Where does it fit?' : 'Listen along'}</strong>
+        {phase === 'playing' && !waiting && <span>{isSpotifyHost ? isPlayingMusic ? 'Tap record to pause' : 'Tap record to play'
+          : isMyTurn ? 'Choose a gap below' : isCoop ? 'Help your team decide' : 'Challenge after placement'}</span>}
+      </div>
     </motion.div>
   );
 }
