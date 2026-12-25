@@ -109,8 +109,14 @@ export async function initPlayer(
     return;
   }
 
-  await loadSDK();
-  if (player) return;
+  const generation = deviceGeneration;
+  try {
+    await loadSDK();
+  } catch (error) {
+    if (generation !== deviceGeneration) return;
+    throw error;
+  }
+  if (player || generation !== deviceGeneration) return;
 
   const playerName = 'Tunes Game ' + Math.random().toString(36).slice(2, 8);
   player = new window.Spotify.Player({
@@ -206,6 +212,7 @@ async function pollForDevice(
 ): Promise<void> {
   const MAX_POLLS = 6;
   const POLL_INTERVAL = 2000;
+  let failure: string | null = null;
 
   for (let i = 0; i < MAX_POLLS; i++) {
     if (generation !== deviceGeneration) return;
@@ -217,6 +224,7 @@ async function pollForDevice(
       });
 
       if (generation !== deviceGeneration) return;
+      failure = res.ok ? null : spotifyResponseMessage(res.status);
       if ([401, 403, 429].includes(res.status)) {
         callbacks.onError(spotifyResponseMessage(res.status));
         return;
@@ -240,14 +248,15 @@ async function pollForDevice(
         }
       }
     } catch (err) {
+      failure = 'Could not reach Spotify. Check your connection and retry.';
       console.warn('[Tunes] Device poll error:', err);
     }
 
-    await new Promise((r) => setTimeout(r, POLL_INTERVAL));
+    if (i + 1 < MAX_POLLS) await new Promise((r) => setTimeout(r, POLL_INTERVAL));
   }
 
   if (generation !== deviceGeneration) return;
-  callbacks.onError('Spotify could not find this browser as a speaker. Reconnect to try again.');
+  callbacks.onError(failure ?? 'Spotify could not find this browser as a speaker. Reconnect to try again.');
 }
 
 export function activateElement(): void {
@@ -261,13 +270,16 @@ export function activateElement(): void {
   }
 }
 
+export const SPOTIFY_UNAVAILABLE = 'Spotify is temporarily unavailable. Try again in a moment.';
+
 export function spotifyResponseMessage(status: number): string {
+  if (status >= 500 && status < 600) return SPOTIFY_UNAVAILABLE;
   switch (status) {
     case 401: return 'Spotify sign-in expired. Please sign in again.';
     case 403: return 'Spotify denied playback. Check Premium and access to this Spotify app.';
     case 404: return 'Spotify lost this speaker. Open Spotify, play and pause a song, then choose the speaker again.';
     case 429: return 'Spotify is busy. Wait a minute before trying again.';
-    default: return 'Spotify lost this speaker. Reconnect to try again.';
+    default: return 'Spotify could not complete the request. Please try again.';
   }
 }
 
@@ -389,6 +401,8 @@ export async function setPlayerVolume(vol: number): Promise<void> {
 }
 
 export function disconnect(): void {
+  // Invalidate an in-flight SDK load even if a player hasn't been built yet.
+  deviceGeneration++;
   if (player) {
     const old = player;
     player = null;
@@ -398,7 +412,6 @@ export function disconnect(): void {
     connectionAttempt = null;
     deviceId = null;
     sdkDeviceId = null;
-    deviceGeneration++;
     deviceConfirmed = false;
     pausedTrack = null;
   }

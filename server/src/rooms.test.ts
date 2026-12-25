@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CHALLENGE_WINDOW_MS, TURN_TIME_MS, type ClientToServerEvents, type ServerToClientEvents } from '@tunes/shared';
 import { deleteRoom } from './database';
 import { registerRoomHandlers } from './rooms';
-import { resolveTrackIds } from './songs';
+import { hasPreviewSongs, resolveTrackIds } from './songs';
 
 vi.mock('./database', () => ({
   deleteRoom: vi.fn(),
@@ -23,6 +23,7 @@ vi.mock('./songs', () => ({
   })),
   getBuiltInDeckFilters: () => ({}),
   getEffectiveSongPack: () => 'standard',
+  hasPreviewSongs: vi.fn(() => true),
   resolveTrackIds: vi.fn((deck: unknown) => Promise.resolve(deck)),
   fetchPlaylistDeck: vi.fn(),
 }));
@@ -109,6 +110,37 @@ describe('same-room host recovery', () => {
     vi.clearAllMocks();
   });
 
+  it('lets only the host switch to clips in the same lobby and ignores stale Spotify credentials', async () => {
+    const { registerSocket } = createTransport();
+    const host = registerSocket('speaker');
+    const guest = registerSocket('friend');
+    await host.send('create-room', { playerName: 'Host', spotifyAccessToken: 'old-token' });
+    const { code, playerId } = host.payloads('room-created')[0];
+    await guest.send('join-room', { code, playerName: 'Guest' });
+    await host.send('update-settings', { mode: 'expert', cardsToWin: 7, songPack: 'genre', genres: ['pop'] });
+    await guest.send('switch-to-previews', { code });
+    await host.send('switch-to-previews', { code: 'stale' });
+    vi.mocked(hasPreviewSongs).mockReturnValueOnce(false);
+    await host.send('switch-to-previews', { code });
+    expect(host.payloads('state-sync').at(-1)?.playbackMode).toBe('spotify');
+    await host.send('switch-to-previews', { code });
+    const room = guest.payloads('state-sync').at(-1)!;
+    expect(room).toMatchObject({ code, hostId: playerId, playbackMode: 'preview' });
+    expect(room.settings).toEqual({ mode: 'expert', cardsToWin: 7, songPack: 'standard' });
+    expect(Object.keys(room.players)).toHaveLength(2);
+    await host.send('start-game', { spotifyAccessToken: 'late-token', waitForPlayback: true });
+    expect(resolveTrackIds).not.toHaveBeenCalled();
+    expect(guest.payloads('game-started')).toHaveLength(1);
+    vi.advanceTimersByTime(3500);
+    expect(guest.payloads('play-song')[0].previewUrl).toBeTruthy();
+  });
+
+  it('cannot switch to clips in the middle of a Spotify turn', async () => {
+    const { host, code } = await startRoom(true);
+    await host.send('switch-to-previews', { code });
+    expect(host.payloads('state-sync').at(-1)?.playbackMode).toBe('spotify');
+  });
+
   it('resolves only one deck when the host starts twice before Spotify responds', async () => {
     const { registerSocket } = createTransport();
     const host = registerSocket('double-start');
@@ -116,7 +148,8 @@ describe('same-room host recovery', () => {
     await host.send('create-room', { playerName: 'Host', spotifyAccessToken: 'test-token' });
     const { code } = host.payloads('room-created')[0];
     await guest.send('join-room', { code, playerName: 'Guest' });
-    await Promise.all([host.send('start-game', {}), host.send('start-game', {})]);
+    await Promise.all([host.send('start-game', {}), host.send('switch-to-previews', { code }), host.send('start-game', {})]);
+    expect(host.payloads('state-sync').at(-1)?.playbackMode).toBe('spotify');
     expect(resolveTrackIds).toHaveBeenCalledTimes(1);
     expect(guest.payloads('game-started')).toHaveLength(1);
   });

@@ -18,12 +18,13 @@ export interface ClientToServerEvents {
   'host-playback-suspended': () => void;
   'host-playback-ready': (data: { recoveryId: string }) => void;
   'leave-room': () => void;
+  'switch-to-previews': (data: { code: string }) => void;
   'update-settings': (settings: Partial<GameSettings>) => void;
   'start-game': (data?: { spotifyAccessToken?: string; waitForPlayback?: boolean }) => void;
   'song-playing': (data: { cardId: string }) => void;
   'sound-check': (data: {
     speaker: 'browser' | 'connect';
-    result: 'progress' | 'stalled' | 'muted' | 'denied' | 'offline' | 'limited' | 'expired' | 'error';
+    result: 'progress' | 'stalled' | 'muted' | 'denied' | 'offline' | 'limited' | 'expired' | 'unavailable' | 'error';
   }) => void;
   'place-card': (data: { position: number }) => void;
   'challenge': (data?: { position: number }) => void;

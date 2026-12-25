@@ -27,6 +27,7 @@ import {
   fetchPlaylistDeck,
   getBuiltInDeckFilters,
   getEffectiveSongPack,
+  hasPreviewSongs,
 } from './songs';
 import { saveRoom, loadAllRooms, deleteRoom, saveGameResult, updateLeaderboard } from './database';
 import type { SaveGameParticipant } from './database';
@@ -427,7 +428,7 @@ export function registerRoomHandlers(io: TunesServer, socket: TunesSocket) {
     if (!room || !isRecord(payload)) return;
     const { speaker, result } = payload;
     if (speaker !== 'browser' && speaker !== 'connect') return;
-    if (!['progress', 'stalled', 'muted', 'denied', 'offline', 'limited', 'expired', 'error'].includes(result)) return;
+    if (!['progress', 'stalled', 'muted', 'denied', 'offline', 'limited', 'expired', 'unavailable', 'error'].includes(result)) return;
     logger.info('Spotify playback check', { speaker, result, phase: room.gameState.phase });
   });
 
@@ -492,6 +493,24 @@ export function registerRoomHandlers(io: TunesServer, socket: TunesSocket) {
     persistRoom(mapping.code);
   });
 
+  // The host can keep the table together when Spotify is unavailable.
+  // Never switch an active game, a different room or a deck being prepared.
+  socket.on('switch-to-previews', (payload) => {
+    const room = getSocketHostRoom(socket);
+    if (!room || !isRecord(payload) || room.code !== payload.code || room.playbackMode !== 'spotify'
+      || room.gameState.phase !== 'lobby' || preparingDeck.has(room)) return;
+    if (!hasPreviewSongs()) {
+      socket.emit('error', { message: 'There are too few clips available to switch this room.' });
+      return;
+    }
+    roomSpotifyCredentials.delete(room.code);
+    games.get(room.code)?.setSpotifyToken(null);
+    room.playbackMode = 'preview';
+    room.settings = { mode: room.settings.mode, cardsToWin: room.settings.cardsToWin, songPack: 'standard' };
+    persistRoom(room.code);
+    io.to(room.code).emit('state-sync', room);
+  });
+
   socket.on('start-game', async (data) => {
     let pendingRoom: Room | undefined;
     try {
@@ -529,7 +548,7 @@ export function registerRoomHandlers(io: TunesServer, socket: TunesSocket) {
       pendingRoom = room;
 
       // Accept a fresh Spotify token from the client (handles token expiry)
-      if (data?.spotifyAccessToken && isShortString(data.spotifyAccessToken, 1000)) {
+      if (room.playbackMode !== 'preview' && data?.spotifyAccessToken && isShortString(data.spotifyAccessToken, 1000)) {
         roomSpotifyCredentials.set(mapping.code, {
           hostId: mapping.playerId,
           token: data.spotifyAccessToken,

@@ -1,16 +1,34 @@
 import { useEffect } from 'react';
+import type { Room } from '@tunes/shared';
 import {
   getSocket,
   saveSession,
   getSession,
   clearSession,
   migrateSessionPlaybackIntent,
+  getSessionPlaybackIntent,
+  setSessionPlaybackIntent,
 } from '../services/socket';
 import { useGameStore } from '../store';
 import { playBuzzSound, playBuzzAlertSound, playTurnSound } from '../services/sounds';
 import { cancelSpotifyPlaybackAttempt, restoreSpotifyForCurrentHost } from '../services/spotifySession';
 import { pauseOutput } from '../services/spotifySound';
 import { pauseFallback } from '../services/audioFallback';
+import { disconnect as disconnectSpotify } from '../services/spotifyPlayer';
+
+// Switch only on the server's confirmation, including after a lost response
+// and rejoin. Leave the saved login intact for the host's next Spotify room.
+function syncPreviewHost(room: Room, playerId: string) {
+  if (room.playbackMode !== 'preview' || playerId !== room.hostId
+    || getSessionPlaybackIntent() !== 'spotify') return;
+  setSessionPlaybackIntent('preview');
+  cancelSpotifyPlaybackAttempt();
+  disconnectSpotify();
+  useGameStore.setState({
+    spotifyToken: null, spotifyRefreshToken: null, spotifyDeviceId: null, spotifyOutput: null,
+    testingSound: false, soundTestResult: null, spotifyReady: false, spotifyError: null, error: null,
+  });
+}
 
 export function useSocket() {
   useEffect(() => {
@@ -110,6 +128,7 @@ export function useSocket() {
 
     socket.on('room-joined', ({ room, playerId, rejoined }) => {
       if (rejoined) clearRejoinTimeout();
+      syncPreviewHost(room, playerId);
       migrateSessionPlaybackIntent(
         room.playbackMode,
         playerId === room.originalHostId,
@@ -355,7 +374,10 @@ export function useSocket() {
     });
 
     socket.on('state-sync', (room) => {
-      useGameStore.getState().syncRoom(room);
+      const store = useGameStore.getState();
+      if (store.roomCode !== room.code) return;
+      syncPreviewHost(room, store.myId);
+      store.syncRoom(room);
     });
 
     socket.on('player-disconnected', ({ playerId, reconnectDeadline }) => {
