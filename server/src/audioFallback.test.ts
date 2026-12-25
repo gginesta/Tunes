@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   destroyFallback,
+  isFallbackPlaying,
   pauseFallback,
   playPreviewUrl,
   resumeFallback,
@@ -51,6 +52,19 @@ describe('preview fallback pause/resume', () => {
     expect(audio.src).toBe('https://example.com/preview.mp3');
     expect(audio.currentTime).toBe(12.5);
     expect(audio.playCount).toBe(2);
+  });
+
+  it('does not mistake an unpaused failed load for a playing preview on retry', async () => {
+    const url = 'https://example.invalid/unavailable.mp3';
+    const play = vi.spyOn(audio, 'play').mockImplementationOnce(async () => {
+      audio.paused = false;
+      throw new Error('unavailable');
+    });
+    await expect(playPreviewUrl(url)).resolves.toBe(false);
+    expect(isFallbackPlaying()).toBe(false);
+    await expect(playPreviewUrl(url, true)).resolves.toBe(true);
+    expect(play).toHaveBeenCalledTimes(2);
+    expect(isFallbackPlaying()).toBe(true);
   });
 
   it('does not rewind a preview that is already playing', async () => {

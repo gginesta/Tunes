@@ -70,6 +70,9 @@ export function Lobby() {
   const spotifyReady = useGameStore((s) => s.spotifyReady || !!s.spotifyOutput);
   const output = useGameStore((s) => s.spotifyOutput);
   const testingSound = useGameStore((s) => s.testingSound);
+  const soundTestResult = useGameStore((s) => s.soundTestResult);
+  const soundTestFailed = soundTestResult === 'failed';
+  const previewAvailable = useGameStore((s) => s.previewSongsAvailable);
   const muted = useGameStore((s) => s.volume === 0);
   const spotifyError = useGameStore((s) => s.spotifyError);
   const waitingForSpotify = isHost && hasSpotify && (!spotifyToken || !spotifyReady);
@@ -134,7 +137,7 @@ export function Lobby() {
 
   const handleStart = async () => {
     // Pre-unlock audio synchronously from the click gesture BEFORE any async work
-    if (waitingForSpotify || testingSound || starting) return;
+    if (waitingForSpotify || testingSound || (hasSpotify && soundTestFailed) || starting) return;
     if (!hasSpotify) preUnlockAudio();
     else if (!output) activateElement();
     setStarting(true);
@@ -251,6 +254,7 @@ export function Lobby() {
   const startHint = testingSound ? 'Finish the sound test to start.'
     : hasSpotify && !output && muted ? 'Unmute Tunes to start.'
     : waitingForSpotify ? 'Waiting for your Spotify player…'
+    : hasSpotify && soundTestFailed ? (previewAvailable ? 'Retry the sound test or switch to clips.' : 'Retry the sound test before starting.')
     : playerList.length < MIN_PLAYERS ? 'Share the room code with a friend to start.'
     : needsDecadeSelection && !settings.decades?.length ? 'Choose at least one decade in Music.'
     : needsGenreSelection && !settings.genres?.length ? 'Choose at least one genre in Music.'
@@ -272,12 +276,21 @@ export function Lobby() {
 
       {isHost && hasSpotify && (
         <div role="status" className="panel p-3 text-center text-sm room-audio">
-          <p className={spotifyError ? 'text-red-300' : 'text-neon-cyan'}>
+          <p className={spotifyError || (soundTestFailed && !testingSound) ? 'text-red-300' : 'text-neon-cyan'}>
             {spotifyError || (waitingForSpotify ? 'Connecting to Spotify on this device…'
-              : output ? 'Using Spotify on ' + output.name : 'Spotify ready on this device')}
+              : soundTestFailed && !testingSound ? 'Sound check failed'
+              : output ? 'Using Spotify on ' + output.name : 'Spotify connected to this browser')}
           </p>
           {spotifyError && <SpotifyReconnect />}
           {spotifyToken && !starting && <SpotifySound lobby />}
+          {/* Even a moving Spotify timer cannot tell us whether the host heard sound. */}
+          {previewAvailable && !testingSound && !starting && (soundTestResult || spotifyError) && (
+            <button type="button" className="btn btn-ghost mt-2 w-full flex-col"
+              onClick={() => socket.emit('switch-to-previews', { code: roomCode })}>
+              <span>Switch to 30-second clips</span>
+              <span className="text-xs font-medium">Same room · Standard mix · No Spotify</span>
+            </button>
+          )}
         </div>
       )}
 

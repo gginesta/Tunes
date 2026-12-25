@@ -148,6 +148,11 @@ export async function getSpotifyToken(forceRefresh = false): Promise<string> {
   if (!refreshToken) throw new Error('No token available');
 
   const result = await refreshSpotifyCredential(refreshToken);
+  const latest = useGameStore.getState();
+  if (latest.roomCode !== state.roomCode || latest.myId !== state.myId
+    || (state.spotifyToken && !latest.spotifyToken)) {
+    throw new Error('Spotify session changed during refresh');
+  }
   useGameStore.setState({
     spotifyToken: result.accessToken,
     spotifyRefreshToken: result.refreshToken,

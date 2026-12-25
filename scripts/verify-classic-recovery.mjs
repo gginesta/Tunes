@@ -257,6 +257,7 @@ async function stubBrowserNetwork(context, { origin, backend, host, calls }) {
         }
         if (url.pathname === '/v1/me/player/play') {
           assert.equal(request.method(), 'PUT');
+          if (calls.outage) return route.fulfill({ status: 503, headers });
           const uri = request.postDataJSON().uris[0];
           if (url.searchParams.get('device_id') === 'native-phone') {
             assert.ok(calls.allowRemote, 'Never switch playback to another speaker without selection');
@@ -320,6 +321,7 @@ try {
   const origin = 'http://' + local + ':' + frontendPort;
   const songs = Array.from({ length: 12 }, (_, index) => ({
     title: 'Test Song ' + index,
+    previewUrl: 'https://example.invalid/clip-' + index + '.mp3',
     artist: 'Test Artist',
     year: 1975 + index,
     genre: 'pop',
@@ -415,6 +417,13 @@ try {
   await host.getByRole('button', { name: 'Sign in to Spotify again' }).click();
   await host.getByText(/Spotify denied playback/).waitFor();
   assert.equal(await host.getByRole('button', { name: 'START GAME' }).isEnabled(), false);
+  const firstRoom = await hostSocket.wait('room-created', packet => !!packet.code);
+  await host.getByRole('button', { name: /Switch to 30-second clips/ }).click();
+  await hostSocket.wait('state-sync', room => room.code === firstRoom.code && room.playbackMode === 'preview');
+  await host.getByText(/Standard mix · 30-second previews/).waitFor();
+  assert.equal(await host.getByText(/Spotify denied playback/).count(), 0);
+  assert.equal(await host.evaluate(() => localStorage.getItem('tunes_playback_intent')), 'preview');
+  assert.equal(await host.evaluate(() => !!localStorage.getItem('spotify_refresh_token')), true);
   await host.getByRole('button', { name: 'Leave', exact: true }).click();
   await host.getByRole('button', { name: 'HOST A ROOM' }).click();
   const freshMark = hostSocket.mark();
@@ -439,13 +448,28 @@ try {
   await host.getByText(/Connecting to Spotify on this device/).waitFor();
   assert.equal(await start.isEnabled(), false, 'Start waits for the speaker, even with two players');
   confirmSpeaker();
-  await host.getByText('Spotify ready on this device').waitFor();
+  await host.getByText('Spotify connected to this browser').waitFor();
   const testButton = host.getByRole('button', { name: 'Test Spotify sound' });
+  // A registered speaker says nothing about the availability of playback.
+  // Reject every automatic retry, then recover without switching accounts.
+  calls.outage = true;
   await testButton.click();
-  await host.getByText(/Spotify is playing/).waitFor();
+  await host.getByText(/Spotify is temporarily unavailable/).waitFor();
+  await host.getByText('Sound check failed').waitFor();
+  await host.getByRole('button', { name: /Switch to 30-second clips/ }).waitFor();
+  assert.equal(await start.isEnabled(), false, 'Do not start a game after a failed sound check');
+  assert.equal(await host.getByText(/lost this speaker|Spotify connected to this browser/).count(), 0);
+  const retry = host.getByRole('button', { name: 'Retry sound test' });
+  await retry.click();
+  await host.getByRole('button', { name: 'Stop test' }).click();
+  assert.equal(await start.isEnabled(), false, 'Stopping a retry is not a successful test');
+  calls.outage = false;
+  await retry.click();
+  await host.getByText(/Listen for five seconds/).waitFor();
   assert.equal(await start.isEnabled(), false);
   await host.getByRole('button', { name: 'Stop test' }).click();
   await until(() => host.evaluate(() => !window.classicPhone.playing), 'test paused');
+  await until(() => start.isEnabled(), 'sound test recovered');
   await host.getByRole('button', { name: 'Choose speaker' }).click();
   const phone = host.getByRole('button', { name: 'Test iPhone' });
   await phone.waitFor();
@@ -453,14 +477,22 @@ try {
   await phone.click();
   calls.allowRemote = true;
   await testButton.click();
-  await host.getByText(/Test finished/).waitFor();
+  await host.getByText(/No sound\? Check the volume/).waitFor();
+  await host.getByRole('button', { name: /Switch to 30-second clips/ }).waitFor();
   assert.equal(calls.remote.is_playing, false, 'The remote sound check stops itself');
   await host.getByRole('button', { name: /Speaker · Test iPhone/ }).click();
   await host.getByRole('button', { name: 'This browser' }).click();
   calls.allowRemote = false;
+  calls.outage = true;
   await start.click();
   const firstTurn = await guestSocket.wait('new-turn', packet => !!packet.songCard.id);
   const { spotifyTrackId } = await guestSocket.wait('play-song', packet => !!packet.spotifyTrackId);
+  await host.getByText(/Spotify is temporarily unavailable/).waitFor();
+  assert.equal(guestSocket.count('turn-started'), 0, 'No timer during a service outage');
+  assert.equal(await host.getByRole('button', { name: 'Sign in again' }).count(), 0);
+  calls.outage = false;
+  await host.getByRole('button', { name: 'TAP TO PLAY MUSIC' }).tap();
+  assert.equal(calls.authorizations, 1, 'Retry in the same room without a new login');
   await until(() => host.evaluate(() => window.classicDevice.state?.paused), 'iOS paused transfer');
   assert.equal(guestSocket.count('turn-started'), 0, 'A paused transfer must not start the clock');
   await host.evaluate(() => { window.classicPhone.stalled = true; });

@@ -83,7 +83,8 @@ export async function playAndCheck(
   } catch (error) {
     const status = error instanceof SpotifyPlaybackError ? error.status : 0;
     const result = status === 401 ? 'expired' : status === 403 ? 'denied' : status === 404 ? 'offline'
-      : status === 429 ? 'limited' : status === 'muted' ? 'muted' : 'error';
+      : status === 429 ? 'limited' : status === 'muted' ? 'muted'
+      : typeof status === 'number' && status >= 500 && status < 600 ? 'unavailable' : 'error';
     if (current()) getSocket().volatile.emit('sound-check', { speaker, result });
     throw error;
   }
@@ -127,5 +128,5 @@ export async function pauseOutput(output: Output | null, trackId?: string | null
 }
 
 export function describePlaybackError(error: unknown): string {
-  return error instanceof SpotifyPlaybackError ? error.message : 'Spotify did not respond. Check your connection or sign in again.';
+  return error instanceof SpotifyPlaybackError ? error.message : 'Could not reach Spotify. Check your connection and retry.';
 }

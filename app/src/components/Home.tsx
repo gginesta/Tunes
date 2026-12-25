@@ -259,7 +259,7 @@ export function Home() {
           <button onClick={() => setScreen('leaderboard')}><Trophy />Leaderboard</button>
           {name.trim() && <button onClick={() => { persistName(); setScreen('profile'); }}><ChartNoAxesColumn />My Stats</button>}
         </nav>
-        <p>TUNES v2.4.1 · 33⅓ rpm</p>
+        <p>TUNES v2.4.2 · 33⅓ rpm</p>
       </footer>
     </main>
   );

@@ -118,6 +118,7 @@ export function useSpotifyPlayer() {
           useGameStore.setState({ isPlaying: true, autoplayBlocked: false });
           return;
         }
+        setUsingFallback(false);
       }
       if (isCurrent()) {
         useGameStore.setState({

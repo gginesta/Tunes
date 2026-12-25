@@ -18,7 +18,7 @@ export function SpotifySound({ lobby = false }: { lobby?: boolean }) {
   const [loading, setLoading] = useState(false);
   const [devices, setDevices] = useState<Output[]>([]);
   const [message, setMessage] = useState('');
-  const [retry, setRetry] = useState(false);
+  const retry = useGameStore(s => s.soundTestResult === 'failed');
   const attempt = useRef(0);
   const testSpeaker = useRef<Output | null>(null);
 
@@ -40,7 +40,6 @@ export function SpotifySound({ lobby = false }: { lobby?: boolean }) {
     if (state.testingSound) return;
     setOpen(false);
     setMessage('');
-    setRetry(false);
     if (next?.id === state.spotifyOutput?.id) return;
     cancelSpotifyPlaybackAttempt();
     pauseFallback();
@@ -100,19 +99,23 @@ export function SpotifySound({ lobby = false }: { lobby?: boolean }) {
     try {
       const moving = await playAndCheck(CHECK_TRACK, output, true, current);
       if (!current()) return;
-      setRetry(!moving);
+      // Cancelling a retry or switching speakers does not prove sound works.
+      useGameStore.setState({ soundTestResult: moving ? 'progress' : 'failed' });
       if (!moving) {
-        setMessage(output ? 'Spotify did not start. Reopen Spotify and refresh speakers.'
-          : 'No playback detected. Tap to resume or choose your Spotify app.');
+        setMessage(output ? 'Spotify did not start. Open Spotify and refresh speakers.'
+          : 'Playback did not start. Retry here or choose the Spotify app as your speaker.');
         return;
       }
-      setMessage('Spotify is playing. Listen for five seconds…');
+      setMessage('Listen for five seconds…');
       await new Promise(resolve => setTimeout(resolve, 5000));
       if (!current()) return;
       await pauseOutput(output, CHECK_TRACK);
-      if (current()) setMessage('Test finished. If you heard nothing, check the volume or change speaker.');
+      if (current()) setMessage('No sound? Check the volume or choose another speaker.');
     } catch (err) {
-      if (current()) setMessage(describePlaybackError(err));
+      if (current()) {
+        useGameStore.setState({ soundTestResult: 'failed' });
+        setMessage(describePlaybackError(err));
+      }
     } finally {
       if (current()) useGameStore.setState({ testingSound: false });
     }
@@ -127,7 +130,7 @@ export function SpotifySound({ lobby = false }: { lobby?: boolean }) {
           <button type="button" onClick={check} disabled={!ready && !checking}
             className="inline-flex items-center gap-2 px-3 py-2 rounded-xl border border-neon-cyan/40 text-neon-cyan disabled:opacity-40">
             {checking ? <Square size={15} /> : <Headphones size={16} />}
-            {checking ? 'Stop test' : retry ? 'Tap to resume test' : 'Test Spotify sound'}
+            {checking ? 'Stop test' : retry ? 'Retry sound test' : 'Test Spotify sound'}
           </button>
         ))}
         <button type="button" disabled={checking} aria-expanded={open}
